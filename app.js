@@ -1,4 +1,4 @@
-﻿/* ===========================================
+/* ===========================================
    Portfolio Maker - App Logic
    Plain JavaScript, no dependencies.
    =========================================== */
@@ -9,46 +9,76 @@
   // CONSTANTS & STATE
   // --------------------------------------------------
   const STORAGE_KEY = 'portfolioMakerDraft.v1';
+  const DB_NAME = 'portfolio-maker';
+  const DB_STORE = 'drafts';
+  const DB_KEY = 'current';
+  let saveSeq = 0;
   const PHOTO_MAX_DIM = 1024;      // px (stored resized)
   const PHOTO_MAX_BYTES = 2 * 1024 * 1024; // 2MB source limit before resize
+  const IMAGE_MAX_DIM = 1200;      // px (project screenshots)
+  const IMAGE_MAX_BYTES = 5 * 1024 * 1024; // 5MB source limit before resize
+  const LOGO_MAX_DIM = 600;        // px (client logos)
+  const CV_MAX_BYTES = 2 * 1024 * 1024; // keep embedded CVs storage-safe
 
   const STEPS = [
-    { id: 'photo',      label: 'Photo',       eyebrow: 'Step 1',  title: 'Add a photo',                 subtitle: 'A friendly face helps people remember you. You can skip this if you prefer.' },
-    { id: 'basics',     label: 'Basics',      eyebrow: 'Step 2',  title: 'Your name and role',          subtitle: 'Tell people who you are and what you do.' },
-    { id: 'age',        label: 'Age',         eyebrow: 'Step 3',  title: 'Your age',                    subtitle: 'This is optional. Only include it if you want it on your portfolio.' },
-    { id: 'about',      label: 'About',       eyebrow: 'Step 4',  title: 'A little about you',          subtitle: 'Write a short summary about yourself, your focus, or what you enjoy working on.' },
-    { id: 'skills',     label: 'Skills',      eyebrow: 'Step 5',  title: 'Your skills',                 subtitle: 'List the tools, technologies, or strengths you want to highlight.' },
-    { id: 'experience', label: 'Experience',  eyebrow: 'Step 6',  title: 'Work experience',             subtitle: 'Add the roles you want people to see. You can include as many as you like.' },
-    { id: 'education',  label: 'Education',   eyebrow: 'Step 7',  title: 'Education',                   subtitle: 'Add your education, certifications, or training.' },
-    { id: 'projects',   label: 'Projects',    eyebrow: 'Step 8',  title: 'Projects',                    subtitle: 'Show a few things you have built or worked on.' },
-    { id: 'contact',    label: 'Contact',     eyebrow: 'Step 9',  title: 'Contact details',             subtitle: 'How should people reach you? Add only what you are comfortable sharing.' },
+    { id: 'basics',     label: 'Basics',      eyebrow: 'Step 1',  title: 'Your basics',                subtitle: 'Start with the essentials. Only your name is needed.' },
+    { id: 'photo',      label: 'Photo',       eyebrow: 'Step 2',  title: 'Add a photo',                 subtitle: 'Optional. If you skip it, templates will show your initials.' },
+    { id: 'about',      label: 'About',       eyebrow: 'Step 3',  title: 'A little about you',          subtitle: 'Write a short summary people can scan quickly.' },
+    { id: 'skills',     label: 'Skills',      eyebrow: 'Step 4',  title: 'Your skills',                 subtitle: 'Add tools, strengths, or technologies.' },
+    { id: 'experience', label: 'Experience',  eyebrow: 'Step 5',  title: 'Work experience',             subtitle: 'Add roles you want people to see.' },
+    { id: 'education',  label: 'Education',   eyebrow: 'Step 6',  title: 'Education',                   subtitle: 'Add schools, degrees, or training.' },
+    { id: 'projects',   label: 'Projects',    eyebrow: 'Step 7',  title: 'Projects',                    subtitle: 'Show work you have built or contributed to.' },
+    { id: 'extras',     label: 'Extras',      eyebrow: 'Step 8',  title: 'Optional extras',             subtitle: 'Certificates, languages, services, stats, or logos. Add only what you want.' },
+    { id: 'contact',    label: 'Contact',     eyebrow: 'Step 9',  title: 'Contact details',             subtitle: 'Share only what you are comfortable making public.' },
     { id: 'socials',    label: 'Social links',eyebrow: 'Step 10', title: 'Links & social profiles',     subtitle: 'Add links like LinkedIn, GitHub, or a personal website.' }
   ];
 
   function defaultData() {
     return {
-      photo: '',
       name: '',
-      position: '',
+      handle: '',
+      pronouns: '',
       age: '',
+      ageVisible: false,
+      position: '',
+      roles: [],
+      headline: '',
+      intro: '',
       about: '',
+      location: '',
+      available: false,
+      photo: '',
+      cv: { data: '', name: '', type: '', included: false },
+      contact: { email: '', phone: '', address: '', addressVisible: false },
+      socials: { linkedin: '', github: '', instagram: '', telegram: '', website: '' },
       skills: [],
       experience: [],
       education: [],
       projects: [],
-      contact: { email: '', phone: '', location: '', website: '' },
-      socials: [],
+      certifications: [],
+      languages: [],
+      services: [],
+      stats: [],
+      clientsText: '',
+      logos: [],
+      // legacy/compat fields kept for existing templates/UI
+      availability: '',
+      heroButtons: [{ label: '', url: '' }, { label: '', url: '' }],
+      clientLogos: [],
       meta: {
         skipped: {},
-        selectedTemplate: 'minimal',
-        lastStep: 0
+        selectedTemplate: 'sunny',
+        lastStep: 0,
+        motion: true,
+        motionToggled: false
       }
     };
   }
 
-  let state = loadState();
-  let currentStep = clampStep(state.meta.lastStep || 0);
+  let state = defaultData();
+  let currentStep = 0;
   let saveTimer = null;
+  let storageReady = false;
 
   // --------------------------------------------------
   // UTILITIES
@@ -97,24 +127,83 @@
     return '';
   }
 
+  function safeDataUrl(value, allowedTypes) {
+    const raw = String(value || '').trim();
+    if (!/^data:/i.test(raw)) return '';
+    const match = raw.match(/^data:([^;,]+)(?:;[^,]*)?,/i);
+    if (!match) return '';
+    const type = match[1].toLowerCase();
+    const allowed = Array.isArray(allowedTypes) ? allowedTypes.map(t => String(t).toLowerCase()) : [];
+    return allowed.includes(type) ? raw : '';
+  }
+
+  function cleanStringList(value) {
+    if (!Array.isArray(value)) return [];
+    const seen = new Set();
+    return value
+      .map(v => str(v).trim())
+      .filter(v => {
+        if (!v) return false;
+        const key = v.toLowerCase();
+        if (seen.has(key)) return false;
+        seen.add(key);
+        return true;
+      });
+  }
+
+  function parseTagInput(value) {
+    return cleanStringList(String(value || '').split(/[\n,]+/));
+  }
+
+  function parsePointInput(value) {
+    const seen = new Set();
+    return String(value || '')
+      .split(/\r?\n/)
+      .map(line => line.replace(/^\s*(?:[-*•●▪◦]+)\s*/, '').trim())
+      .filter(line => {
+        if (!line) return false;
+        const key = line.toLowerCase();
+        if (seen.has(key)) return false;
+        seen.add(key);
+        return true;
+      });
+  }
+
   function displayUrl(url) {
     return String(url || '').trim().replace(/^https?:\/\//i, '').replace(/\/$/, '');
   }
 
   function isDataEmpty(d) {
-    return !d.photo &&
-      !hasValue(d.name) && !hasValue(d.position) && !hasValue(d.age) && !hasValue(d.about) &&
-      d.skills.length === 0 && d.experience.length === 0 && d.education.length === 0 &&
-      d.projects.length === 0 && d.socials.length === 0 &&
-      !hasValue(d.contact.email) && !hasValue(d.contact.phone) &&
-      !hasValue(d.contact.location) && !hasValue(d.contact.website);
+    if (!d || typeof d !== 'object') return true;
+    const hasSocial = d.socials && typeof d.socials === 'object' && Object.values(d.socials).some(hasValue);
+    const hasList = (arr) => Array.isArray(arr) && arr.some(item => {
+      if (!item) return false;
+      if (typeof item === 'string') return hasValue(item);
+      if (typeof item === 'object') return Object.values(item).some(v => {
+        if (Array.isArray(v)) return v.some(hasValue);
+        if (typeof v === 'object' && v) return Object.values(v).some(hasValue);
+        return hasValue(v);
+      });
+      return false;
+    });
+    return !hasValue(d.photo) &&
+      !hasValue(d.name) && !hasValue(d.handle) && !hasValue(d.pronouns) && !hasValue(d.age) &&
+      !hasValue(d.position) && !hasList(d.roles) && !hasValue(d.headline) && !hasValue(d.intro) &&
+      !hasValue(d.about) && !hasValue(d.location) && !d.available &&
+      !(d.cv && hasValue(d.cv.data)) &&
+      !(d.contact && (hasValue(d.contact.email) || hasValue(d.contact.phone) || hasValue(d.contact.address))) &&
+      !hasSocial &&
+      !hasList(d.skills) && !hasList(d.experience) && !hasList(d.education) && !hasList(d.projects) &&
+      !hasList(d.certifications) && !hasList(d.languages) && !hasList(d.services) && !hasList(d.stats) && !hasList(d.logos) &&
+      !hasValue(d.clientsText);
   }
 
   function debounceSave() {
+    if (!storageReady) return;
     showSaveState('saving');
     window.clearTimeout(saveTimer);
-    saveTimer = window.setTimeout(() => {
-      persistState();
+    saveTimer = window.setTimeout(async () => {
+      await persistState();
       showSaveState('saved');
       refreshLivePreview();
     }, 350);
@@ -124,123 +213,352 @@
   function showSaveState(mode) {
     const el = document.getElementById('saveIndicator');
     if (!el) return;
-    el.classList.remove('is-saving', 'is-saved');
+    el.classList.remove('is-saving', 'is-saved', 'is-error');
     const text = el.querySelector('.save-text');
     window.clearTimeout(savedLabelTimer);
     if (mode === 'saving') {
       el.classList.add('is-saving');
       if (text) text.textContent = 'Saving...';
-    } else {
-      el.classList.add('is-saved');
-      if (text) text.textContent = 'Saved';
-      savedLabelTimer = window.setTimeout(() => {
-        if (text) text.textContent = 'Saved';
-        el.classList.add('is-saved');
-      }, 1200);
+      return;
     }
+    if (mode === 'error') {
+      el.classList.add('is-error');
+      if (text) text.textContent = 'Could not save';
+      return;
+    }
+    el.classList.add('is-saved');
+    if (text) text.textContent = 'Saved';
   }
 
   // --------------------------------------------------
   // STORAGE
   // --------------------------------------------------
-  function loadState() {
+  function loadStateLegacy() {
     try {
       const raw = localStorage.getItem(STORAGE_KEY);
-      if (!raw) return defaultData();
-      const parsed = JSON.parse(raw);
-      return mergeState(defaultData(), parsed);
+      if (!raw) return null;
+      return JSON.parse(raw);
     } catch (e) {
-      return defaultData();
+      return null;
     }
+  }
+
+  function openDb() {
+    return new Promise((resolve, reject) => {
+      if (!('indexedDB' in window)) { reject(new Error('IndexedDB unavailable')); return; }
+      const req = indexedDB.open(DB_NAME, 1);
+      req.onupgradeneeded = () => {
+        const db = req.result;
+        if (!db.objectStoreNames.contains(DB_STORE)) db.createObjectStore(DB_STORE);
+      };
+      req.onsuccess = () => resolve(req.result);
+      req.onerror = () => reject(req.error || new Error('IndexedDB open failed'));
+    });
+  }
+
+  async function idbGetDraft() {
+    const db = await openDb();
+    return new Promise((resolve, reject) => {
+      const tx = db.transaction(DB_STORE, 'readonly');
+      const store = tx.objectStore(DB_STORE);
+      const req = store.get(DB_KEY);
+      req.onsuccess = () => resolve(req.result || null);
+      req.onerror = () => reject(req.error || new Error('IndexedDB read failed'));
+      tx.oncomplete = () => db.close();
+      tx.onerror = () => { try { db.close(); } catch (e) {} };
+    });
+  }
+
+  async function idbSetDraft(value) {
+    const db = await openDb();
+    return new Promise((resolve, reject) => {
+      const tx = db.transaction(DB_STORE, 'readwrite');
+      tx.objectStore(DB_STORE).put(value, DB_KEY);
+      tx.oncomplete = () => { db.close(); resolve(); };
+      tx.onerror = () => { const err = tx.error || new Error('IndexedDB write failed'); db.close(); reject(err); };
+    });
+  }
+
+  async function idbClearDraft() {
+    try {
+      const db = await openDb();
+      await new Promise((resolve, reject) => {
+        const tx = db.transaction(DB_STORE, 'readwrite');
+        tx.objectStore(DB_STORE).delete(DB_KEY);
+        tx.oncomplete = () => { db.close(); resolve(); };
+        tx.onerror = () => { const err = tx.error; db.close(); reject(err); };
+      });
+    } catch (e) { /* ignore */ }
+  }
+
+  async function loadState() {
+    // Prefer IndexedDB draft; fall back to legacy localStorage.
+    try {
+      const fromDb = await idbGetDraft();
+      if (fromDb && typeof fromDb === 'object') return mergeState(defaultData(), fromDb);
+    } catch (e) {
+      // ignore and fall back
+    }
+    const legacy = loadStateLegacy();
+    if (legacy && typeof legacy === 'object') return mergeState(defaultData(), legacy);
+    return defaultData();
   }
 
   function mergeState(base, incoming) {
     if (!incoming || typeof incoming !== 'object') return base;
     const out = base;
-    // primitives
-    ['photo','name','position','age','about'].forEach(k => {
-      if (typeof incoming[k] === 'string') out[k] = incoming[k];
+    const src = incoming;
+
+    // primitives / identity
+    ['name','handle','pronouns','age','position','headline','intro','about','location','photo','availability','clientsText'].forEach(k => {
+      if (typeof src[k] === 'string') out[k] = src[k];
     });
-    // skills
-    if (Array.isArray(incoming.skills)) {
-      out.skills = incoming.skills
-        .filter(s => typeof s === 'string')
-        .map(s => s);
+    if (typeof src.available === 'boolean') out.available = src.available;
+    if (typeof src.ageVisible === 'boolean') out.ageVisible = src.ageVisible;
+
+    // roles (new) or legacy position fallback
+    if (Array.isArray(src.roles)) out.roles = cleanStringList(src.roles);
+    else if (typeof src.roles === 'string') out.roles = cleanStringList(src.roles);
+
+    // hero buttons (legacy UI)
+    if (Array.isArray(src.heroButtons)) {
+      const buttons = src.heroButtons
+        .filter(x => x && typeof x === 'object')
+        .map(x => ({ label: str(x.label), url: str(x.url) }))
+        .slice(0, 2);
+      out.heroButtons = [0, 1].map(i => buttons[i] || { label: '', url: '' });
     }
-    // experience
-    if (Array.isArray(incoming.experience)) {
-      out.experience = incoming.experience.filter(x => x && typeof x === 'object').map(x => ({
-        id: typeof x.id === 'string' ? x.id : uid(),
-        role: str(x.role), company: str(x.company),
-        start: str(x.start), end: str(x.end), description: str(x.description)
-      }));
+
+    // CV
+    if (src.cv && typeof src.cv === 'object') {
+      out.cv = {
+        data: safeDataUrl(src.cv.data, ['application/pdf', 'application/vnd.openxmlformats-officedocument.wordprocessingml.document']),
+        name: str(src.cv.name),
+        type: str(src.cv.type),
+        included: !!src.cv.included
+      };
+    } else if (typeof src.cv === 'string') {
+      // canonical string form fallback
+      out.cv = { data: '', name: '', type: '', included: false };
     }
-    // education
-    if (Array.isArray(incoming.education)) {
-      out.education = incoming.education.filter(x => x && typeof x === 'object').map(x => ({
-        id: typeof x.id === 'string' ? x.id : uid(),
-        degree: str(x.degree), school: str(x.school),
-        start: str(x.start), end: str(x.end), description: str(x.description)
-      }));
-    }
-    // projects
-    if (Array.isArray(incoming.projects)) {
-      out.projects = incoming.projects.filter(x => x && typeof x === 'object').map(x => ({
-        id: typeof x.id === 'string' ? x.id : uid(),
-        name: str(x.name), description: str(x.description), link: str(x.link)
-      }));
-    }
+
     // contact
-    if (incoming.contact && typeof incoming.contact === 'object') {
-      out.contact.email = str(incoming.contact.email);
-      out.contact.phone = str(incoming.contact.phone);
-      out.contact.location = str(incoming.contact.location);
-      out.contact.website = str(incoming.contact.website);
+    if (src.contact && typeof src.contact === 'object') {
+      out.contact.email = str(src.contact.email);
+      out.contact.phone = str(src.contact.phone);
+      out.contact.address = str(src.contact.address || src.contact.location || '');
+      out.contact.addressVisible = !!src.contact.addressVisible;
+      // legacy compatibility
+      out.location = out.location || str(src.contact.location);
     }
-    // socials
-    if (Array.isArray(incoming.socials)) {
-      out.socials = incoming.socials.filter(x => x && typeof x === 'object').map(x => ({
+    // top-level location fallback
+    if (!out.location && src.contact && typeof src.contact === 'object') out.location = str(src.contact.location);
+
+    // socials: support canonical object and legacy array
+    if (src.socials && typeof src.socials === 'object' && !Array.isArray(src.socials)) {
+      out.socials = {
+        linkedin: str(src.socials.linkedin),
+        github: str(src.socials.github),
+        instagram: str(src.socials.instagram),
+        telegram: str(src.socials.telegram),
+        website: str(src.socials.website)
+      };
+    } else if (Array.isArray(src.socials)) {
+      const mapped = { linkedin:'', github:'', instagram:'', telegram:'', website:'' };
+      src.socials.forEach(item => {
+        if (!item || typeof item !== 'object') return;
+        const label = str(item.label).toLowerCase();
+        const url = str(item.url);
+        if (!url) return;
+        if (/linkedin/.test(label)) mapped.linkedin = mapped.linkedin || url;
+        else if (/github/.test(label)) mapped.github = mapped.github || url;
+        else if (/instagram/.test(label)) mapped.instagram = mapped.instagram || url;
+        else if (/telegram|t\.me/.test(label)) mapped.telegram = mapped.telegram || url;
+        else if (/web|site|portfolio/.test(label)) mapped.website = mapped.website || url;
+        else if (!mapped.website) mapped.website = url;
+      });
+      out.socials = mapped;
+    }
+
+    // skills: support strings or {name,level}
+    if (Array.isArray(src.skills)) {
+      out.skills = src.skills.map(s => {
+        if (typeof s === 'string') return { name: str(s).trim(), level: null };
+        if (s && typeof s === 'object') {
+          const name = str(s.name).trim();
+          const levelNum = Number(s.level);
+          return { name, level: Number.isFinite(levelNum) ? Math.max(0, Math.min(100, levelNum)) : null };
+        }
+        return null;
+      }).filter(x => x && x.name);
+    }
+
+    // experience
+    if (Array.isArray(src.experience)) {
+      out.experience = src.experience.filter(x => x && typeof x === 'object').map(x => {
+        const details = cleanStringList(x.details);
+        const desc = str(x.description).trim();
+        return {
+          id: typeof x.id === 'string' ? x.id : uid(),
+          role: str(x.role),
+          company: str(x.company),
+          start: str(x.start),
+          end: str(x.end),
+          details: details.length ? details : (desc ? desc.split(/\n+/).map(s=>s.trim()).filter(Boolean) : [])
+        };
+      });
+    }
+
+    // education
+    if (Array.isArray(src.education)) {
+      out.education = src.education.filter(x => x && typeof x === 'object').map(x => ({
         id: typeof x.id === 'string' ? x.id : uid(),
-        label: str(x.label), url: str(x.url)
+        school: str(x.school),
+        degree: str(x.degree),
+        start: str(x.start),
+        end: str(x.end),
+        grade: str(x.grade || x.gpa)
       }));
     }
-    // meta
-    if (incoming.meta && typeof incoming.meta === 'object') {
-      if (incoming.meta.skipped && typeof incoming.meta.skipped === 'object') {
-        out.meta.skipped = { ...incoming.meta.skipped };
-      }
-      if (typeof incoming.meta.selectedTemplate === 'string') {
-        out.meta.selectedTemplate = incoming.meta.selectedTemplate;
-      }
-      if (typeof incoming.meta.lastStep === 'number') {
-        out.meta.lastStep = clampStep(incoming.meta.lastStep);
-      }
+
+    // projects
+    if (Array.isArray(src.projects)) {
+      out.projects = src.projects.filter(x => x && typeof x === 'object').map(x => ({
+        id: typeof x.id === 'string' ? x.id : uid(),
+        title: str(x.title || x.name),
+        description: str(x.description),
+        image: safeDataUrl(x.image, ['image/jpeg', 'image/png', 'image/webp']),
+        tags: cleanStringList(x.tags),
+        category: str(x.category),
+        year: str(x.year),
+        points: cleanStringList(x.points),
+        demo: str(x.demo || x.link),
+        code: str(x.code || x.codeLink)
+      }));
     }
+
+    // certifications
+    if (Array.isArray(src.certifications)) {
+      out.certifications = src.certifications.filter(x => x && typeof x === 'object').map(x => ({
+        id: typeof x.id === 'string' ? x.id : uid(),
+        title: str(x.title || x.degree || x.name),
+        issuer: str(x.issuer || x.school),
+        year: str(x.year || x.end || x.start),
+        description: str(x.description)
+      }));
+    } else if (Array.isArray(src.education)) {
+      // legacy: certificates mixed into education
+      out.certifications = src.education.filter(x => x && typeof x === 'object' && str(x.kind).toLowerCase() === 'certificate').map(x => ({
+        id: typeof x.id === 'string' ? x.id : uid(),
+        title: str(x.degree || x.title),
+        issuer: str(x.school || x.issuer),
+        year: str(x.end || x.start || x.year),
+        description: str(x.description)
+      }));
+      // keep only real education entries
+      out.education = out.education.filter(x => x.school || x.degree || x.start || x.end || x.grade);
+    }
+
+    // languages
+    if (Array.isArray(src.languages)) {
+      out.languages = src.languages.filter(x => x && typeof x === 'object').map(x => ({
+        id: typeof x.id === 'string' ? x.id : uid(),
+        name: str(x.name),
+        level: str(x.level)
+      }));
+    }
+
+    // services
+    if (Array.isArray(src.services)) {
+      out.services = src.services.filter(x => x && typeof x === 'object').map(x => ({
+        id: typeof x.id === 'string' ? x.id : uid(),
+        title: str(x.title),
+        subtitle: str(x.subtitle),
+        items: cleanStringList(x.items || (str(x.description) ? str(x.description).split(/\n+/) : [])),
+        price: str(x.price)
+      }));
+    }
+
+    // stats
+    if (Array.isArray(src.stats)) {
+      out.stats = src.stats.filter(x => x && typeof x === 'object').map(x => ({
+        id: typeof x.id === 'string' ? x.id : uid(),
+        value: str(x.value),
+        label: str(x.label)
+      }));
+    }
+
+    // logos
+    if (Array.isArray(src.logos)) {
+      out.logos = src.logos.filter(x => x && typeof x === 'object').map(x => ({
+        id: typeof x.id === 'string' ? x.id : uid(),
+        name: str(x.name),
+        image: safeDataUrl(x.image, ['image/jpeg', 'image/png', 'image/webp'])
+      }));
+    } else if (Array.isArray(src.clientLogos)) {
+      out.logos = src.clientLogos.filter(x => x && typeof x === 'object').map(x => ({
+        id: typeof x.id === 'string' ? x.id : uid(),
+        name: str(x.name),
+        image: safeDataUrl(x.image, ['image/jpeg', 'image/png', 'image/webp'])
+      }));
+    }
+    out.clientLogos = out.logos; // compat
+
+    // meta
+    if (src.meta && typeof src.meta === 'object') {
+      if (src.meta.skipped && typeof src.meta.skipped === 'object') out.meta.skipped = { ...src.meta.skipped };
+      if (typeof src.meta.selectedTemplate === 'string') out.meta.selectedTemplate = src.meta.selectedTemplate;
+      if (typeof src.meta.lastStep === 'number') out.meta.lastStep = clampStep(src.meta.lastStep);
+      if (typeof src.meta.motion === 'boolean') out.meta.motion = src.meta.motion;
+      if (typeof src.meta.motionToggled === 'boolean') out.meta.motionToggled = src.meta.motionToggled;
+    }
+
+    // legacy import migration helpers
+    if (!out.location && typeof src.location === 'string') out.location = src.location;
+    if (!out.roles.length && out.position) out.roles = [out.position];
     return out;
   }
 
   function str(v) { return typeof v === 'string' ? v : ''; }
 
-  function persistState() {
+  async function persistState() {
+    const seq = ++saveSeq;
     try {
-      localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
-    } catch (e) {
-      // If storage is full (e.g. large photo), try without photo
+      await idbSetDraft(state);
+      // keep a small localStorage marker/meta (no heavy media) for quick checks/fallback
       try {
-        const copy = JSON.parse(JSON.stringify(state));
-        copy.photo = '';
-        localStorage.setItem(STORAGE_KEY, JSON.stringify(copy));
-        showToastMessage('Your photo was too large to save in the draft. It will still work for this session.');
+        const meta = { v: 2, savedAt: Date.now(), hasDraft: !isDataEmpty(state), selectedTemplate: state.meta.selectedTemplate, lastStep: state.meta.lastStep };
+        localStorage.setItem(STORAGE_KEY + '.meta', JSON.stringify(meta));
+      } catch (e) {}
+      return true;
+    } catch (e) {
+      // Fallback: localStorage (may fail for large images)
+      try {
+        localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
+        return true;
       } catch (e2) {
-        // give up silently
+        try {
+          const copy = JSON.parse(JSON.stringify(state));
+          copy.photo = '';
+          if (copy.cv) copy.cv.data = '';
+          if (Array.isArray(copy.projects)) copy.projects.forEach(p => { p.image = ''; });
+          if (Array.isArray(copy.logos)) copy.logos.forEach(l => { l.image = ''; });
+          localStorage.setItem(STORAGE_KEY, JSON.stringify(copy));
+          showToastMessage('Some files were too large to save in this browser. They still work for this session.');
+          return true;
+        } catch (e3) {
+          if (seq === saveSeq) showSaveState('error');
+          return false;
+        }
       }
     }
   }
 
-  function clearAllData() {
+  async function clearAllData() {
     state = defaultData();
     currentStep = 0;
-    try { localStorage.removeItem(STORAGE_KEY); } catch (e) { /* ignore */ }
+    try { localStorage.removeItem(STORAGE_KEY); localStorage.removeItem(STORAGE_KEY + '.meta'); } catch (e) { /* ignore */ }
+    await idbClearDraft();
     renderStep();
     updateWizardChrome();
     showScreen('home');
@@ -324,12 +642,12 @@
     const renderers = {
       photo: renderPhotoStep,
       basics: renderBasicsStep,
-      age: renderAgeStep,
       about: renderAboutStep,
       skills: renderSkillsStep,
       experience: renderExperienceStep,
       education: renderEducationStep,
       projects: renderProjectsStep,
+      extras: renderExtrasStep,
       contact: renderContactStep,
       socials: renderSocialsStep
     };
@@ -343,8 +661,7 @@
     currentStep = clampStep(index);
     state.meta.lastStep = currentStep;
     debounceSave();
-    renderStep();
-    updateWizardChrome();
+    animateStepChange(() => { renderStep(); updateWizardChrome(); });
     const top = document.querySelector('.wizard-body');
     if (top) {
       const y = top.getBoundingClientRect().top + window.scrollY - 90;
@@ -352,8 +669,27 @@
     }
   }
 
+  let stepAnimDir = 'forward';
+  function animateStepChange(renderFn) {
+    const panel = document.getElementById('stepPanel');
+    const reduce = window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+    if (!panel || reduce) { renderFn(); return; }
+    panel.classList.remove('anim-in-left','anim-in-right','anim-in-active');
+    panel.classList.add(stepAnimDir === 'forward' ? 'anim-out-left' : 'anim-out-right');
+    window.setTimeout(() => {
+      renderFn();
+      panel.classList.remove('anim-out-left','anim-out-right');
+      panel.classList.add(stepAnimDir === 'forward' ? 'anim-in-right' : 'anim-in-left');
+      requestAnimationFrame(() => {
+        panel.classList.add('anim-in-active');
+        panel.classList.remove('anim-in-left','anim-in-right');
+      });
+    }, 140);
+  }
+
   function nextStep() {
     markStepSkippedIfEmpty(STEPS[currentStep].id, false);
+    stepAnimDir = 'forward';
     if (currentStep < STEPS.length - 1) {
       goToStep(currentStep + 1);
     } else {
@@ -365,7 +701,7 @@
   }
 
   function prevStep() {
-    if (currentStep > 0) goToStep(currentStep - 1);
+    if (currentStep > 0) { stepAnimDir = 'back'; goToStep(currentStep - 1); }
   }
 
   function skipStep() {
@@ -396,17 +732,33 @@
   }
 
   function isStepEmpty(stepId) {
+    const hasSocial = state.socials && typeof state.socials === 'object' && !Array.isArray(state.socials)
+      ? Object.values(state.socials).some(hasValue)
+      : Array.isArray(state.socials) && state.socials.some(s => hasValue(s && (s.url || s.label)));
     switch (stepId) {
       case 'photo': return !state.photo;
-      case 'basics': return !hasValue(state.name) && !hasValue(state.position);
-      case 'age': return !hasValue(state.age);
+      case 'basics': return !hasValue(state.name) && !hasValue(state.handle) && !hasValue(state.position) &&
+        !hasValue(state.headline) && !hasValue(state.intro) && !hasValue(state.availability) &&
+        !hasValue(state.pronouns) && !hasValue(state.age) && !hasValue(state.location) && !state.available &&
+        !(Array.isArray(state.roles) && state.roles.some(hasValue)) &&
+        !(state.heroButtons || []).some(b => hasValue(b && b.label) || hasValue(b && b.url)) &&
+        !(state.cv && hasValue(state.cv.data));
       case 'about': return !hasValue(state.about);
-      case 'skills': return state.skills.filter(hasValue).length === 0;
-      case 'experience': return state.experience.filter(e => hasValue(e.role) || hasValue(e.company) || hasValue(e.description)).length === 0;
-      case 'education': return state.education.filter(e => hasValue(e.degree) || hasValue(e.school) || hasValue(e.description)).length === 0;
-      case 'projects': return state.projects.filter(p => hasValue(p.name) || hasValue(p.description) || hasValue(p.link)).length === 0;
-      case 'contact': return !hasValue(state.contact.email) && !hasValue(state.contact.phone) && !hasValue(state.contact.location) && !hasValue(state.contact.website);
-      case 'socials': return state.socials.filter(s => hasValue(s.label) || hasValue(s.url)).length === 0;
+      case 'extras': return (state.stats || []).every(s => !hasValue(s && s.label) && !hasValue(s && s.value)) &&
+        (state.services || []).every(s => !hasValue(s && s.title) && !hasValue(s && s.subtitle) && !hasValue(s && s.price) && !(Array.isArray(s && s.items) && s.items.some(hasValue)) && !hasValue(s && s.description)) &&
+        (state.logos || state.clientLogos || []).every(c => !hasValue(c && c.name) && !hasValue(c && c.image)) &&
+        (state.certifications || []).every(c => !hasValue(c && c.title) && !hasValue(c && c.issuer) && !hasValue(c && c.year) && !hasValue(c && c.description)) &&
+        (state.languages || []).every(l => !hasValue(l && l.name) && !hasValue(l && l.level)) &&
+        !hasValue(state.clientsText);
+      case 'skills': return (state.skills || []).every(s => !(typeof s === 'string' ? hasValue(s) : hasValue(s && s.name)));
+      case 'experience': return (state.experience || []).every(e => !hasValue(e.role) && !hasValue(e.company) && !hasValue(e.start) && !hasValue(e.end) && !(Array.isArray(e.details) && e.details.some(hasValue)) && !hasValue(e.description));
+      case 'education': return (state.education || []).every(e => !hasValue(e.degree) && !hasValue(e.school) && !hasValue(e.start) && !hasValue(e.end) && !hasValue(e.grade) && !hasValue(e.description));
+      case 'projects': return (state.projects || []).every(p =>
+        !hasValue(p.title) && !hasValue(p.name) && !hasValue(p.description) && !hasValue(p.link) && !hasValue(p.demo) && !hasValue(p.code) && !hasValue(p.codeLink) && !hasValue(p.image) &&
+        !hasValue(p.year) && !hasValue(p.category) && !(Array.isArray(p.tags) && p.tags.some(hasValue)) && !(Array.isArray(p.points) && p.points.some(hasValue))
+      );
+      case 'contact': return !hasValue(state.contact && state.contact.email) && !hasValue(state.contact.phone) && !hasValue(state.contact.address) && !hasValue(state.location) && !hasValue(state.contact.website);
+      case 'socials': return !hasSocial;
       default: return true;
     }
   }
@@ -414,15 +766,28 @@
   function clearStepData(stepId) {
     switch (stepId) {
       case 'photo': state.photo = ''; break;
-      case 'basics': state.name = ''; state.position = ''; break;
-      case 'age': state.age = ''; break;
+      case 'basics':
+        state.name = ''; state.handle=''; state.pronouns=''; state.age=''; state.ageVisible=false;
+        state.position=''; state.roles=[]; state.headline=''; state.intro=''; state.location=''; state.available=false;
+        state.availability=''; state.heroButtons = [{ label: '', url: '' }, { label: '', url: '' }];
+        state.cv = { data: '', name: '', type: '', included: false };
+        break;
       case 'about': state.about = ''; break;
       case 'skills': state.skills = []; break;
       case 'experience': state.experience = []; break;
       case 'education': state.education = []; break;
       case 'projects': state.projects = []; break;
-      case 'contact': state.contact = { email: '', phone: '', location: '', website: '' }; break;
-      case 'socials': state.socials = []; break;
+      case 'extras':
+        state.stats = []; state.services = []; state.clientLogos = []; state.logos = [];
+        state.certifications = []; state.languages = []; state.clientsText = '';
+        break;
+      case 'contact':
+        state.contact = { email: '', phone: '', address: '', addressVisible: false };
+        state.location = '';
+        break;
+      case 'socials':
+        state.socials = { linkedin:'', github:'', instagram:'', telegram:'', website:'' };
+        break;
     }
   }
 
@@ -466,26 +831,84 @@
   }
 
   function renderBasicsStep() {
+    const cv = state.cv || { data: '', name: '', type: '', included: false };
+    const rolesText = Array.isArray(state.roles) ? state.roles.join(', ') : '';
     return `
       <div class="field-row">
         <div class="field">
-          <label class="field-label" for="fieldName">Full name</label>
+          <label class="field-label" for="fieldName">Full name <span class="optional">(required for best result)</span></label>
           <input class="input" id="fieldName" type="text" placeholder="e.g. Alex Morgan" value="${escapeHTML(state.name)}" autocomplete="name">
         </div>
+        <div class="field">
+          <label class="field-label" for="fieldHandle">Handle / username <span class="optional">(optional)</span></label>
+          <input class="input" id="fieldHandle" type="text" placeholder="e.g. alexmorgan" value="${escapeHTML(state.handle)}">
+        </div>
+      </div>
+
+      <div class="field-row">
         <div class="field">
           <label class="field-label" for="fieldPosition">Professional title / position</label>
           <input class="input" id="fieldPosition" type="text" placeholder="e.g. Frontend Developer" value="${escapeHTML(state.position)}" autocomplete="organization-title">
         </div>
+        <div class="field">
+          <label class="field-label" for="fieldRoles">Roles <span class="optional">(optional, comma separated)</span></label>
+          <input class="input" id="fieldRoles" type="text" placeholder="e.g. Designer, Developer" value="${escapeHTML(rolesText)}">
+        </div>
       </div>
-    `;
-  }
 
-  function renderAgeStep() {
-    return `
-      <div class="field" style="max-width:260px;">
-        <label class="field-label" for="fieldAge">Age <span class="optional">(optional)</span></label>
-        <input class="input" id="fieldAge" type="number" min="10" max="99" placeholder="e.g. 24" value="${escapeHTML(state.age)}" inputmode="numeric">
-        <span class="field-hint">You can leave this blank.</span>
+      <div class="field-row">
+        <div class="field">
+          <label class="field-label" for="fieldHeadline">Headline <span class="optional">(optional)</span></label>
+          <input class="input" id="fieldHeadline" type="text" placeholder="e.g. I build calm, useful products" value="${escapeHTML(state.headline)}">
+        </div>
+        <div class="field">
+          <label class="field-label" for="fieldLocation">Location <span class="optional">(optional)</span></label>
+          <input class="input" id="fieldLocation" type="text" placeholder="e.g. Berlin, Germany" value="${escapeHTML(state.location)}">
+        </div>
+      </div>
+
+      <div class="field">
+        <label class="field-label" for="fieldIntro">Short intro <span class="optional">(optional)</span></label>
+        <textarea class="textarea" id="fieldIntro" placeholder="One or two sentences for the top of your portfolio.">${escapeHTML(state.intro)}</textarea>
+      </div>
+
+      <div class="field-row">
+        <div class="field">
+          <label class="field-label" for="fieldPronouns">Pronouns <span class="optional">(optional)</span></label>
+          <input class="input" id="fieldPronouns" type="text" placeholder="e.g. she/her, they/them" value="${escapeHTML(state.pronouns)}">
+        </div>
+        <div class="field">
+          <label class="field-label" for="fieldAge">Age <span class="optional">(optional, private by default)</span></label>
+          <input class="input" id="fieldAge" type="number" min="10" max="99" placeholder="e.g. 24" value="${escapeHTML(state.age)}" inputmode="numeric">
+          <label style="display:flex;gap:8px;align-items:center;margin-top:8px;font-size:13px;color:var(--ink-muted);">
+            <input type="checkbox" id="fieldAgeVisible" ${state.ageVisible ? 'checked' : ''}> Show age on portfolio
+          </label>
+        </div>
+      </div>
+
+      <div class="field" style="max-width:420px;">
+        <label style="display:flex;gap:8px;align-items:center;font-size:14px;color:var(--ink);">
+          <input type="checkbox" id="fieldAvailable" ${state.available ? 'checked' : ''}> Show an "Available for work" badge
+        </label>
+      </div>
+
+      <div class="field" style="margin-bottom:0;">
+        <label class="field-label">CV file <span class="optional">(optional)</span></label>
+        <label class="dropzone dropzone-inline" id="cvUploadDropzone" for="cvUploadInput" tabindex="0">
+          <input type="file" id="cvUploadInput" class="sr-only" accept=".pdf,.docx,application/pdf,application/vnd.openxmlformats-officedocument.wordprocessingml.document">
+          <div class="dropzone-icon" aria-hidden="true" style="width:46px;height:46px;margin-bottom:4px;">
+            <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/><line x1="12" y1="18" x2="12" y2="12"/><polyline points="9 15 12 12 15 15"/></svg>
+          </div>
+          <p class="dropzone-main"><span class="dropzone-link">Choose a CV</span> or drag and drop</p>
+          <p class="dropzone-sub">PDF or DOCX, up to 2 MB</p>
+        </label>
+        <p class="dropzone-file" id="cvUploadFileName">${cv.name ? escapeHTML(cv.name) : ''}</p>
+        <div class="photo-btns" style="margin-top:10px;align-items:center;">
+          ${cv.data ? `<label style="display:flex;gap:8px;align-items:center;font-size:13px;color:var(--ink-muted);"><input type="checkbox" id="fieldCvIncluded" ${cv.included ? 'checked' : ''}> Include a Download CV button</label>` : ''}
+          ${cv.data ? `<button type="button" class="btn btn-ghost btn-small" id="removeCvBtn">Remove CV</button>` : ''}
+        </div>
+        <p class="field-error hidden" id="cvUploadError" aria-live="polite"></p>
+        <span class="field-hint">Your CV stays on your device. It is only embedded in the download if you choose to include it.</span>
       </div>
     `;
   }
@@ -500,17 +923,211 @@
     `;
   }
 
+  function statItemHTML(item, i) {
+    return `
+      <div class="repeatable-item" data-stat-index="${i}">
+        <div class="repeatable-item-header">
+          <span class="repeatable-item-title">Stat ${i + 1}</span>
+          <button type="button" class="remove-item-btn" data-remove-stat="${i}">
+            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
+            Remove
+          </button>
+        </div>
+        <div class="field-row">
+          <div class="field">
+            <label class="field-label" for="statValue${i}">Value</label>
+            <input class="input" id="statValue${i}" type="text" data-stat-field="value" data-index="${i}" value="${escapeHTML(item.value)}" placeholder="e.g. 8+">
+          </div>
+          <div class="field" style="margin-bottom:0;">
+            <label class="field-label" for="statLabel${i}">Label</label>
+            <input class="input" id="statLabel${i}" type="text" data-stat-field="label" data-index="${i}" value="${escapeHTML(item.label)}" placeholder="e.g. Years of experience">
+          </div>
+        </div>
+        <span class="field-hint">Both fields are needed for the stat to appear.</span>
+      </div>
+    `;
+  }
+
+  function serviceItemHTML(item, i) {
+    return `
+      <div class="repeatable-item" data-service-index="${i}">
+        <div class="repeatable-item-header">
+          <span class="repeatable-item-title">Service ${i + 1}</span>
+          <button type="button" class="remove-item-btn" data-remove-service="${i}">
+            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
+            Remove
+          </button>
+        </div>
+        <div class="field">
+          <label class="field-label" for="serviceTitle${i}">Service name</label>
+          <input class="input" id="serviceTitle${i}" type="text" data-service-field="title" data-index="${i}" value="${escapeHTML(item.title)}" placeholder="e.g. Product design">
+        </div>
+        <div class="field" style="margin-bottom:0;">
+          <label class="field-label" for="serviceDesc${i}">Short description <span class="optional">(optional)</span></label>
+          <textarea class="textarea" id="serviceDesc${i}" data-service-field="description" data-index="${i}" placeholder="What does this service include?">${escapeHTML(item.description)}</textarea>
+        </div>
+      </div>
+    `;
+  }
+
+  function clientLogoItemHTML(item, i) {
+    const image = safeDataUrl(item.image, ['image/jpeg', 'image/png', 'image/webp']);
+    return `
+      <div class="repeatable-item" data-client-index="${i}">
+        <div class="repeatable-item-header">
+          <span class="repeatable-item-title">Client ${i + 1}</span>
+          <button type="button" class="remove-item-btn" data-remove-client="${i}">
+            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
+            Remove
+          </button>
+        </div>
+        <div class="field">
+          <label class="field-label" for="clientName${i}">Client name <span class="optional">(optional)</span></label>
+          <input class="input" id="clientName${i}" type="text" data-client-field="name" data-index="${i}" value="${escapeHTML(item.name)}" placeholder="e.g. Studio Name">
+          <span class="field-hint">Used as text when there is no logo image, and as image alt text when there is one.</span>
+        </div>
+        <div class="field" style="margin-bottom:0;">
+          <label class="field-label">Logo image <span class="optional">(optional)</span></label>
+          ${image ? `<div style="margin-bottom:12px;"><img src="${image}" alt="Client logo preview" style="width:100%;max-height:120px;object-fit:contain;border-radius:10px;border:1px solid var(--line);padding:8px;background:#fff;"></div>` : ''}
+          <label class="dropzone dropzone-inline" for="clientImage${i}" data-client-dropzone="${i}" style="margin-bottom:0;">
+            <input type="file" id="clientImage${i}" class="sr-only" accept="image/png,image/jpeg,image/webp" data-client-image="${i}">
+            <div class="dropzone-icon" aria-hidden="true" style="width:42px;height:42px;margin-bottom:2px;">
+              <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="18" height="18" rx="2"/><circle cx="8.5" cy="8.5" r="1.5"/><polyline points="21 15 16 10 5 21"/></svg>
+            </div>
+            <p class="dropzone-main"><span class="dropzone-link">Choose logo</span> or drag and drop</p>
+            <p class="dropzone-sub">JPG, PNG or WEBP, up to 5 MB</p>
+          </label>
+          ${image ? `<button type="button" class="btn btn-ghost btn-small" data-remove-client-image="${i}" style="margin-top:10px;">Remove logo</button>` : ''}
+        </div>
+      </div>
+    `;
+  }
+
+  function renderExtrasStep() {
+    const certs = Array.isArray(state.certifications) ? state.certifications : (state.certifications=[]);
+    const langs = Array.isArray(state.languages) ? state.languages : (state.languages=[]);
+    const services = Array.isArray(state.services) ? state.services : (state.services=[]);
+    const stats = Array.isArray(state.stats) ? state.stats : (state.stats=[]);
+    const logos = Array.isArray(state.logos) ? state.logos : (state.logos = Array.isArray(state.clientLogos) ? state.clientLogos : []);
+    return `
+      <div id="extrasWrap">
+        <div class="field" style="margin-bottom:18px;">
+          <label class="field-label">Certifications <span class="optional">(optional)</span></label>
+          <div class="repeatable-list" id="certsList">
+            ${certs.length === 0 ? `<div class="empty-repeatable">No certifications added.</div>` : certs.map((item,i)=>`
+              <div class="repeatable-item">
+                <div class="repeatable-item-header">
+                  <span class="repeatable-item-title">Certification ${i+1}</span>
+                  <button type="button" class="remove-item-btn" data-remove-cert="${i}">Remove</button>
+                </div>
+                <div class="field-row">
+                  <div class="field"><label class="field-label" for="certTitle${i}">Title</label><input class="input" id="certTitle${i}" data-cert-field="title" data-index="${i}" value="${escapeHTML(item.title||'')}"></div>
+                  <div class="field"><label class="field-label" for="certIssuer${i}">Issuer</label><input class="input" id="certIssuer${i}" data-cert-field="issuer" data-index="${i}" value="${escapeHTML(item.issuer||'')}"></div>
+                </div>
+                <div class="field-row">
+                  <div class="field"><label class="field-label" for="certYear${i}">Year</label><input class="input" id="certYear${i}" data-cert-field="year" data-index="${i}" value="${escapeHTML(item.year||'')}" placeholder="2024"></div>
+                  <div class="field"><label class="field-label" for="certDesc${i}">Description <span class="optional">(optional)</span></label><input class="input" id="certDesc${i}" data-cert-field="description" data-index="${i}" value="${escapeHTML(item.description||'')}"></div>
+                </div>
+              </div>`).join('')}
+          </div>
+          <button type="button" class="add-item-btn" id="addCertBtn">+ Add certification</button>
+        </div>
+
+        <div class="field" style="margin-bottom:18px;">
+          <label class="field-label">Languages <span class="optional">(optional)</span></label>
+          <div class="repeatable-list" id="langsList">
+            ${langs.length === 0 ? `<div class="empty-repeatable">No languages added.</div>` : langs.map((item,i)=>`
+              <div class="repeatable-item">
+                <div class="repeatable-item-header">
+                  <span class="repeatable-item-title">Language ${i+1}</span>
+                  <button type="button" class="remove-item-btn" data-remove-lang="${i}">Remove</button>
+                </div>
+                <div class="field-row">
+                  <div class="field"><label class="field-label" for="langName${i}">Language</label><input class="input" id="langName${i}" data-lang-field="name" data-index="${i}" value="${escapeHTML(item.name||'')}" placeholder="English"></div>
+                  <div class="field"><label class="field-label" for="langLevel${i}">Level</label><input class="input" id="langLevel${i}" data-lang-field="level" data-index="${i}" value="${escapeHTML(item.level||'')}" placeholder="Native / B2"></div>
+                </div>
+              </div>`).join('')}
+          </div>
+          <button type="button" class="add-item-btn" id="addLangBtn">+ Add language</button>
+        </div>
+
+        <div class="field" style="margin-bottom:18px;">
+          <label class="field-label">Services <span class="optional">(optional)</span></label>
+          <div class="repeatable-list" id="servicesList">
+            ${services.length === 0 ? `<div class="empty-repeatable">No services added.</div>` : services.map((item,i)=>`
+              <div class="repeatable-item">
+                <div class="repeatable-item-header">
+                  <span class="repeatable-item-title">Service ${i+1}</span>
+                  <button type="button" class="remove-item-btn" data-remove-service="${i}">Remove</button>
+                </div>
+                <div class="field-row">
+                  <div class="field"><label class="field-label" for="svcTitle${i}">Title</label><input class="input" id="svcTitle${i}" data-service-field="title" data-index="${i}" value="${escapeHTML(item.title||'')}" placeholder="Web design"></div>
+                  <div class="field"><label class="field-label" for="svcPrice${i}">Price <span class="optional">(optional)</span></label><input class="input" id="svcPrice${i}" data-service-field="price" data-index="${i}" value="${escapeHTML(item.price||'')}" placeholder="From $500"></div>
+                </div>
+                <div class="field"><label class="field-label" for="svcSub${i}">Subtitle <span class="optional">(optional)</span></label><input class="input" id="svcSub${i}" data-service-field="subtitle" data-index="${i}" value="${escapeHTML(item.subtitle||'')}"></div>
+                <div class="field" style="margin-bottom:0;"><label class="field-label" for="svcItems${i}">Items <span class="optional">(one per line)</span></label><textarea class="textarea" id="svcItems${i}" data-service-items="${i}" placeholder="Landing page&#10;Responsive layout">${escapeHTML((Array.isArray(item.items)?item.items:[]).join('\n'))}</textarea></div>
+              </div>`).join('')}
+          </div>
+          <button type="button" class="add-item-btn" id="addServiceBtn">+ Add service</button>
+        </div>
+
+        <div class="field" style="margin-bottom:18px;">
+          <label class="field-label">Stats <span class="optional">(optional)</span></label>
+          <div class="repeatable-list" id="statsList">
+            ${stats.length === 0 ? `<div class="empty-repeatable">No stats added. Add only real numbers.</div>` : stats.map((item,i)=>`
+              <div class="repeatable-item">
+                <div class="repeatable-item-header"><span class="repeatable-item-title">Stat ${i+1}</span><button type="button" class="remove-item-btn" data-remove-stat="${i}">Remove</button></div>
+                <div class="field-row">
+                  <div class="field"><label class="field-label" for="statValue${i}">Value</label><input class="input" id="statValue${i}" data-stat-field="value" data-index="${i}" value="${escapeHTML(item.value||'')}" placeholder="10+"></div>
+                  <div class="field"><label class="field-label" for="statLabel${i}">Label</label><input class="input" id="statLabel${i}" data-stat-field="label" data-index="${i}" value="${escapeHTML(item.label||'')}" placeholder="Projects"></div>
+                </div>
+              </div>`).join('')}
+          </div>
+          <button type="button" class="add-item-btn" id="addStatBtn">+ Add stat</button>
+        </div>
+
+        <div class="field" style="margin-bottom:18px;">
+          <label class="field-label" for="clientsText">Clients / social proof text <span class="optional">(optional)</span></label>
+          <input class="input" id="clientsText" value="${escapeHTML(state.clientsText||'')}" placeholder="Worked with startups and small teams">
+          <span class="field-hint">Leave empty if you don't want a clients section.</span>
+        </div>
+
+        <div class="field" style="margin-bottom:0;">
+          <label class="field-label">Logos <span class="optional">(optional)</span></label>
+          <div class="repeatable-list" id="logosList">
+            ${logos.length === 0 ? `<div class="empty-repeatable">No logos added.</div>` : logos.map((item,i)=>{
+              const image = safeDataUrl(item.image, ['image/jpeg','image/png','image/webp']) || '';
+              return `
+              <div class="repeatable-item">
+                <div class="repeatable-item-header"><span class="repeatable-item-title">Logo ${i+1}</span><button type="button" class="remove-item-btn" data-remove-logo="${i}">Remove</button></div>
+                <div class="field"><label class="field-label" for="logoName${i}">Name <span class="optional">(optional)</span></label><input class="input" id="logoName${i}" data-logo-field="name" data-index="${i}" value="${escapeHTML(item.name||'')}" placeholder="Client name"></div>
+                <label class="dropzone dropzone-inline" for="logoImage${i}" data-logo-dropzone="${i}" style="margin-bottom:0;">
+                  <input type="file" id="logoImage${i}" class="sr-only" accept="image/png,image/jpeg,image/webp" data-logo-image="${i}">
+                  <p class="dropzone-main"><span class="dropzone-link">Choose logo</span> or drag and drop</p>
+                  <p class="dropzone-sub">PNG, JPG or WEBP</p>
+                </label>
+                ${image ? `<div style="margin-top:10px;"><img src="${image}" alt="Logo preview" style="max-height:64px;object-fit:contain;"></div><button type="button" class="btn btn-ghost btn-small" data-remove-logo-image="${i}" style="margin-top:8px;">Remove image</button>` : ''}
+              </div>`;
+            }).join('')}
+          </div>
+          <button type="button" class="add-item-btn" id="addLogoBtn">+ Add logo</button>
+        </div>
+      </div>
+    `;
+  }
+
   function renderSkillsStep() {
-    const items = state.skills.filter(s => hasValue(s));
-    // keep state normalized for rendering but don't destroy empty drafts mid-edit
-    const tags = (state.skills || []).map((skill, i) => ({ skill, i })).filter(x => hasValue(x.skill));
+    const tags = (state.skills || []).map((skill, i) => {
+      const obj = (skill && typeof skill === 'object') ? skill : { name: String(skill || ''), level: null };
+      return { i, name: str(obj.name), level: obj.level };
+    }).filter(x => hasValue(x.name));
     return `
       <div id="skillsWrap">
         <div class="skills-tags-area" id="skillsTags">
-          ${tags.map(({ skill, i }) => `
+          ${tags.map(({ name, i }) => `
             <span class="skill-tag">
-              <span>${escapeHTML(skill)}</span>
-              <button type="button" class="skill-tag-remove" data-remove-skill="${i}" aria-label="Remove ${escapeHTML(skill)}">
+              <span>${escapeHTML(name)}</span>
+              <button type="button" class="skill-tag-remove" data-remove-skill="${i}" aria-label="Remove ${escapeHTML(name)}">
                 <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
               </button>
             </span>
@@ -527,12 +1144,12 @@
   }
 
   function renderExperienceStep() {
-    const items = state.experience;
+    const items = Array.isArray(state.experience) ? state.experience : (state.experience = []);
     return `
       <div id="experienceWrap">
         <div class="repeatable-list" id="experienceList">
           ${items.length === 0
-            ? `<div class="empty-repeatable">No experience added yet. If you have work history to show, add it here.</div>`
+            ? `<div class="empty-repeatable">No experience added yet. You can skip this if you don't have work experience to show.</div>`
             : items.map((item, i) => experienceItemHTML(item, i)).join('')
           }
         </div>
@@ -545,45 +1162,32 @@
   }
 
   function experienceItemHTML(item, i) {
+    const details = Array.isArray(item.details) ? item.details.join('\n') : str(item.description || '');
     return `
       <div class="repeatable-item" data-exp-index="${i}">
         <div class="repeatable-item-header">
-          <span class="repeatable-item-title">Role ${i + 1}</span>
-          <button type="button" class="remove-item-btn" data-remove-exp="${i}">
-            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
-            Remove
-          </button>
-        </div>
-        <div class="field-row">
-          <div class="field">
-            <label class="field-label" for="expRole${i}">Job title / role</label>
-            <input class="input" id="expRole${i}" type="text" data-exp-field="role" data-index="${i}" value="${escapeHTML(item.role)}" placeholder="e.g. Frontend Developer">
-          </div>
-          <div class="field">
-            <label class="field-label" for="expCompany${i}">Company</label>
-            <input class="input" id="expCompany${i}" type="text" data-exp-field="company" data-index="${i}" value="${escapeHTML(item.company)}" placeholder="e.g. Studio Name">
+          <span class="repeatable-item-title">Experience ${i + 1}</span>
+          <div style="display:flex;gap:8px;align-items:center;">
+            <button type="button" class="btn btn-ghost btn-small" data-move-exp="${i}" data-dir="-1" aria-label="Move up">Up</button>
+            <button type="button" class="btn btn-ghost btn-small" data-move-exp="${i}" data-dir="1" aria-label="Move down">Down</button>
+            <button type="button" class="remove-item-btn" data-remove-exp="${i}">Remove</button>
           </div>
         </div>
         <div class="field-row">
-          <div class="field">
-            <label class="field-label" for="expStart${i}">Start date</label>
-            <input class="input" id="expStart${i}" type="text" data-exp-field="start" data-index="${i}" value="${escapeHTML(item.start)}" placeholder="e.g. 2022">
-          </div>
-          <div class="field">
-            <label class="field-label" for="expEnd${i}">End date</label>
-            <input class="input" id="expEnd${i}" type="text" data-exp-field="end" data-index="${i}" value="${escapeHTML(item.end)}" placeholder="e.g. Present">
-          </div>
+          <div class="field"><label class="field-label" for="expRole${i}">Job title / role</label><input class="input" id="expRole${i}" type="text" data-exp-field="role" data-index="${i}" value="${escapeHTML(item.role)}" placeholder="e.g. Frontend Developer"></div>
+          <div class="field"><label class="field-label" for="expCompany${i}">Company / organization</label><input class="input" id="expCompany${i}" type="text" data-exp-field="company" data-index="${i}" value="${escapeHTML(item.company)}" placeholder="e.g. Acme Inc."></div>
         </div>
-        <div class="field" style="margin-bottom:0;">
-          <label class="field-label" for="expDesc${i}">Description <span class="optional">(optional)</span></label>
-          <textarea class="textarea" id="expDesc${i}" data-exp-field="description" data-index="${i}" placeholder="What did you do or achieve in this role?">${escapeHTML(item.description)}</textarea>
+        <div class="field-row">
+          <div class="field"><label class="field-label" for="expStart${i}">Start</label><input class="input" id="expStart${i}" type="text" data-exp-field="start" data-index="${i}" value="${escapeHTML(item.start)}" placeholder="e.g. Jan 2022"></div>
+          <div class="field"><label class="field-label" for="expEnd${i}">End</label><input class="input" id="expEnd${i}" type="text" data-exp-field="end" data-index="${i}" value="${escapeHTML(item.end)}" placeholder="e.g. Present"></div>
         </div>
+        <div class="field" style="margin-bottom:0;"><label class="field-label" for="expDesc${i}">Details <span class="optional">(one per line)</span></label><textarea class="textarea" id="expDesc${i}" data-exp-details="${i}" placeholder="What did you do?">${escapeHTML(details)}</textarea></div>
       </div>
     `;
   }
 
   function renderEducationStep() {
-    const items = state.education;
+    const items = Array.isArray(state.education) ? state.education : (state.education = []);
     return `
       <div id="educationWrap">
         <div class="repeatable-list" id="educationList">
@@ -605,41 +1209,27 @@
       <div class="repeatable-item" data-edu-index="${i}">
         <div class="repeatable-item-header">
           <span class="repeatable-item-title">Education ${i + 1}</span>
-          <button type="button" class="remove-item-btn" data-remove-edu="${i}">
-            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
-            Remove
-          </button>
-        </div>
-        <div class="field-row">
-          <div class="field">
-            <label class="field-label" for="eduDegree${i}">Degree / certificate</label>
-            <input class="input" id="eduDegree${i}" type="text" data-edu-field="degree" data-index="${i}" value="${escapeHTML(item.degree)}" placeholder="e.g. BSc Computer Science">
-          </div>
-          <div class="field">
-            <label class="field-label" for="eduSchool${i}">School / institution</label>
-            <input class="input" id="eduSchool${i}" type="text" data-edu-field="school" data-index="${i}" value="${escapeHTML(item.school)}" placeholder="e.g. University Name">
+          <div style="display:flex;gap:8px;align-items:center;">
+            <button type="button" class="btn btn-ghost btn-small" data-move-edu="${i}" data-dir="-1" aria-label="Move up">Up</button>
+            <button type="button" class="btn btn-ghost btn-small" data-move-edu="${i}" data-dir="1" aria-label="Move down">Down</button>
+            <button type="button" class="remove-item-btn" data-remove-edu="${i}">Remove</button>
           </div>
         </div>
         <div class="field-row">
-          <div class="field">
-            <label class="field-label" for="eduStart${i}">Start date</label>
-            <input class="input" id="eduStart${i}" type="text" data-edu-field="start" data-index="${i}" value="${escapeHTML(item.start)}" placeholder="e.g. 2019">
-          </div>
-          <div class="field">
-            <label class="field-label" for="eduEnd${i}">End date</label>
-            <input class="input" id="eduEnd${i}" type="text" data-edu-field="end" data-index="${i}" value="${escapeHTML(item.end)}" placeholder="e.g. 2023">
-          </div>
+          <div class="field"><label class="field-label" for="eduSchool${i}">School / institution</label><input class="input" id="eduSchool${i}" type="text" data-edu-field="school" data-index="${i}" value="${escapeHTML(item.school)}" placeholder="e.g. University Name"></div>
+          <div class="field"><label class="field-label" for="eduDegree${i}">Degree / program</label><input class="input" id="eduDegree${i}" type="text" data-edu-field="degree" data-index="${i}" value="${escapeHTML(item.degree)}" placeholder="e.g. BSc Computer Science"></div>
         </div>
-        <div class="field" style="margin-bottom:0;">
-          <label class="field-label" for="eduDesc${i}">Description <span class="optional">(optional)</span></label>
-          <textarea class="textarea" id="eduDesc${i}" data-edu-field="description" data-index="${i}" placeholder="Notes, honors, or relevant details...">${escapeHTML(item.description)}</textarea>
+        <div class="field-row">
+          <div class="field"><label class="field-label" for="eduStart${i}">Start</label><input class="input" id="eduStart${i}" type="text" data-edu-field="start" data-index="${i}" value="${escapeHTML(item.start)}" placeholder="e.g. 2019"></div>
+          <div class="field"><label class="field-label" for="eduEnd${i}">End</label><input class="input" id="eduEnd${i}" type="text" data-edu-field="end" data-index="${i}" value="${escapeHTML(item.end)}" placeholder="e.g. 2023"></div>
         </div>
+        <div class="field" style="margin-bottom:0;"><label class="field-label" for="eduGrade${i}">Grade <span class="optional">(optional)</span></label><input class="input" id="eduGrade${i}" type="text" data-edu-field="grade" data-index="${i}" value="${escapeHTML(item.grade || item.gpa || '')}" placeholder="e.g. 3.8 / 4.0"></div>
       </div>
     `;
   }
 
   function renderProjectsStep() {
-    const items = state.projects;
+    const items = Array.isArray(state.projects) ? state.projects : (state.projects = []);
     return `
       <div id="projectsWrap">
         <div class="repeatable-list" id="projectsList">
@@ -657,37 +1247,81 @@
   }
 
   function projectItemHTML(item, i) {
+    const image = safeDataUrl(item.image, ['image/jpeg', 'image/png', 'image/webp']);
+    const tags = Array.isArray(item.tags) ? item.tags.join(', ') : '';
+    const points = Array.isArray(item.points) ? item.points.join('\n') : '';
+    const title = str(item.title || item.name);
+    const demo = str(item.demo || item.link);
+    const code = str(item.code || item.codeLink);
     return `
       <div class="repeatable-item" data-proj-index="${i}">
         <div class="repeatable-item-header">
           <span class="repeatable-item-title">Project ${i + 1}</span>
-          <button type="button" class="remove-item-btn" data-remove-proj="${i}">
-            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
-            Remove
-          </button>
+          <div style="display:flex;gap:8px;align-items:center;">
+            <button type="button" class="btn btn-ghost btn-small" data-move-proj="${i}" data-dir="-1" aria-label="Move up">Up</button>
+            <button type="button" class="btn btn-ghost btn-small" data-move-proj="${i}" data-dir="1" aria-label="Move down">Down</button>
+            <button type="button" class="remove-item-btn" data-remove-proj="${i}">Remove</button>
+          </div>
         </div>
         <div class="field">
-          <label class="field-label" for="projName${i}">Project name</label>
-          <input class="input" id="projName${i}" type="text" data-proj-field="name" data-index="${i}" value="${escapeHTML(item.name)}" placeholder="e.g. My Portfolio Website">
+          <label class="field-label" for="projName${i}">Project title</label>
+          <input class="input" id="projName${i}" type="text" data-proj-field="title" data-index="${i}" value="${escapeHTML(title)}" placeholder="e.g. My Portfolio Website">
         </div>
         <div class="field">
           <label class="field-label" for="projDesc${i}">Description</label>
           <textarea class="textarea" id="projDesc${i}" data-proj-field="description" data-index="${i}" placeholder="What is it and what did you do?">${escapeHTML(item.description)}</textarea>
         </div>
+        <div class="field">
+          <label class="field-label">Image <span class="optional">(optional)</span></label>
+          ${image ? `<div style="margin-bottom:12px;"><img src="${image}" alt="Project image preview" style="width:100%;max-height:170px;object-fit:cover;border-radius:10px;border:1px solid var(--line);"></div>` : ''}
+          <label class="dropzone dropzone-inline" for="projImage${i}" data-proj-dropzone="${i}" style="margin-bottom:0;">
+            <input type="file" id="projImage${i}" class="sr-only" accept="image/png,image/jpeg,image/webp" data-proj-image="${i}">
+            <div class="dropzone-icon" aria-hidden="true" style="width:42px;height:42px;margin-bottom:2px;">
+              <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="18" height="18" rx="2"/><circle cx="8.5" cy="8.5" r="1.5"/><polyline points="21 15 16 10 5 21"/></svg>
+            </div>
+            <p class="dropzone-main"><span class="dropzone-link">Choose image</span> or drag and drop</p>
+            <p class="dropzone-sub">JPG, PNG or WEBP, up to 5 MB</p>
+          </label>
+          ${image ? `<button type="button" class="btn btn-ghost btn-small" data-remove-proj-image="${i}" style="margin-top:10px;">Remove image</button>` : ''}
+        </div>
+        <div class="field-row">
+          <div class="field">
+            <label class="field-label" for="projTags${i}">Tags <span class="optional">(comma separated)</span></label>
+            <input class="input" id="projTags${i}" type="text" data-proj-tags="${i}" value="${escapeHTML(tags)}" placeholder="e.g. React, Node, Design">
+          </div>
+          <div class="field">
+            <label class="field-label" for="projCategory${i}">Category <span class="optional">(optional)</span></label>
+            <input class="input" id="projCategory${i}" type="text" data-proj-field="category" data-index="${i}" value="${escapeHTML(item.category)}" placeholder="e.g. Web app">
+          </div>
+        </div>
+        <div class="field-row">
+          <div class="field">
+            <label class="field-label" for="projYear${i}">Year <span class="optional">(optional)</span></label>
+            <input class="input" id="projYear${i}" type="text" data-proj-field="year" data-index="${i}" value="${escapeHTML(item.year)}" placeholder="e.g. 2024">
+          </div>
+          <div class="field">
+            <label class="field-label" for="projLink${i}">Demo URL <span class="optional">(optional)</span></label>
+            <input class="input" id="projLink${i}" type="url" data-proj-field="demo" data-index="${i}" value="${escapeHTML(demo)}" placeholder="https://...">
+          </div>
+        </div>
+        <div class="field">
+          <label class="field-label" for="projCode${i}">Code URL <span class="optional">(optional)</span></label>
+          <input class="input" id="projCode${i}" type="url" data-proj-field="code" data-index="${i}" value="${escapeHTML(code)}" placeholder="https://...">
+        </div>
         <div class="field" style="margin-bottom:0;">
-          <label class="field-label" for="projLink${i}">Link <span class="optional">(optional)</span></label>
-          <input class="input" id="projLink${i}" type="url" data-proj-field="link" data-index="${i}" value="${escapeHTML(item.link)}" placeholder="https://...">
+          <label class="field-label" for="projPoints${i}">Highlights <span class="optional">(one per line)</span></label>
+          <textarea class="textarea" id="projPoints${i}" data-proj-points="${i}" placeholder="One highlight per line">${escapeHTML(points)}</textarea>
         </div>
       </div>
     `;
   }
 
   function renderContactStep() {
-    const c = state.contact;
+    const c = state.contact || { email:'', phone:'', address:'', addressVisible:false };
     return `
       <div class="field-row">
         <div class="field">
-          <label class="field-label" for="contactEmail">Email</label>
+          <label class="field-label" for="contactEmail">Email <span class="optional">(optional)</span></label>
           <input class="input" id="contactEmail" type="email" placeholder="you@example.com" value="${escapeHTML(c.email)}" autocomplete="email">
         </div>
         <div class="field">
@@ -695,57 +1329,38 @@
           <input class="input" id="contactPhone" type="tel" placeholder="+1 555 000 0000" value="${escapeHTML(c.phone)}" autocomplete="tel">
         </div>
       </div>
-      <div class="field-row">
-        <div class="field">
-          <label class="field-label" for="contactLocation">Location <span class="optional">(optional)</span></label>
-          <input class="input" id="contactLocation" type="text" placeholder="e.g. London, UK" value="${escapeHTML(c.location)}" autocomplete="address-level2">
-        </div>
-        <div class="field">
-          <label class="field-label" for="contactWebsite">Website <span class="optional">(optional)</span></label>
-          <input class="input" id="contactWebsite" type="url" placeholder="https://yourwebsite.com" value="${escapeHTML(c.website)}" autocomplete="url">
-        </div>
+      <div class="field">
+        <label class="field-label" for="contactAddress">Address <span class="optional">(optional, private by default)</span></label>
+        <input class="input" id="contactAddress" type="text" placeholder="e.g. Street, City (only if you want it public)" value="${escapeHTML(c.address)}" autocomplete="street-address">
+        <label style="display:flex;gap:8px;align-items:center;margin-top:8px;font-size:13px;color:var(--ink-muted);">
+          <input type="checkbox" id="contactAddressVisible" ${c.addressVisible ? 'checked' : ''}> Show address on portfolio
+        </label>
+        <span class="field-hint">Your location is set in Basics. Use this only if you want a full address shown.</span>
       </div>
     `;
   }
 
   function renderSocialsStep() {
-    const items = state.socials;
+    const s = (state.socials && typeof state.socials === 'object' && !Array.isArray(state.socials))
+      ? state.socials
+      : { linkedin:'', github:'', instagram:'', telegram:'', website:'' };
+    state.socials = { linkedin:str(s.linkedin), github:str(s.github), instagram:str(s.instagram), telegram:str(s.telegram), website:str(s.website) };
+    const fields = [
+      ['linkedin','LinkedIn','https://linkedin.com/in/...'],
+      ['github','GitHub','https://github.com/...'],
+      ['instagram','Instagram','https://instagram.com/...'],
+      ['telegram','Telegram','https://t.me/...'],
+      ['website','Website','https://your-site.com']
+    ];
     return `
       <div id="socialsWrap">
-        <div class="repeatable-list" id="socialsList">
-          ${items.length === 0
-            ? `<div class="empty-repeatable">No links added yet. Add LinkedIn, GitHub, Behance, or any other profile.</div>`
-            : items.map((item, i) => socialItemHTML(item, i)).join('')
-          }
-        </div>
-        <button type="button" class="add-item-btn" id="addSocialBtn">
-          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg>
-          Add a link
-        </button>
-      </div>
-    `;
-  }
-
-  function socialItemHTML(item, i) {
-    return `
-      <div class="repeatable-item" data-social-index="${i}">
-        <div class="repeatable-item-header">
-          <span class="repeatable-item-title">Link ${i + 1}</span>
-          <button type="button" class="remove-item-btn" data-remove-social="${i}">
-            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
-            Remove
-          </button>
-        </div>
-        <div class="field-row">
+        ${fields.map(([k,label,ph]) => `
           <div class="field">
-            <label class="field-label" for="socialLabel${i}">Label</label>
-            <input class="input" id="socialLabel${i}" type="text" data-social-field="label" data-index="${i}" value="${escapeHTML(item.label)}" placeholder="e.g. LinkedIn">
+            <label class="field-label" for="social_${k}">${label} <span class="optional">(optional)</span></label>
+            <input class="input" id="social_${k}" type="url" data-social-key="${k}" value="${escapeHTML(state.socials[k])}" placeholder="${ph}">
           </div>
-          <div class="field">
-            <label class="field-label" for="socialUrl${i}">URL</label>
-            <input class="input" id="socialUrl${i}" type="url" data-social-field="url" data-index="${i}" value="${escapeHTML(item.url)}" placeholder="https://...">
-          </div>
-        </div>
+        `).join('')}
+        <span class="field-hint">Only links you add will appear in your portfolio.</span>
       </div>
     `;
   }
@@ -757,8 +1372,8 @@
     switch (stepId) {
       case 'photo': bindPhotoEvents(); break;
       case 'basics': bindBasicsEvents(); break;
-      case 'age': bindAgeEvents(); break;
       case 'about': bindAboutEvents(); break;
+      case 'extras': bindExtrasEvents(); break;
       case 'skills': bindSkillsEvents(); break;
       case 'experience': bindExperienceEvents(); break;
       case 'education': bindEducationEvents(); break;
@@ -855,7 +1470,9 @@
     reader.readAsDataURL(file);
   }
 
-  function resizeImageToDataURL(img, maxDim) {
+  function resizeImageToDataURL(img, maxDim, mime, quality) {
+    const outputType = mime || 'image/jpeg';
+    const outputQuality = typeof quality === 'number' ? quality : 0.88;
     let w = img.naturalWidth || img.width;
     let h = img.naturalHeight || img.height;
     if (!w || !h) throw new Error('Invalid image');
@@ -869,11 +1486,11 @@
     ctx.fillStyle = '#FFFFFF';
     ctx.fillRect(0, 0, w, h);
     ctx.drawImage(img, 0, 0, w, h);
-    // Use JPEG for smaller size; if PNG transparency mattered we'd detect, but profile photos are fine as JPEG.
-    let dataUrl = canvas.toDataURL('image/jpeg', 0.88);
+    // Images are flattened on white and compressed to keep exports self-contained.
+    let dataUrl = canvas.toDataURL(outputType, outputQuality);
     // If still very large, reduce quality
-    if (dataUrl.length > 1.8 * 1024 * 1024) {
-      dataUrl = canvas.toDataURL('image/jpeg', 0.72);
+    if (dataUrl.length > 1.8 * 1024 * 1024 && /^image\/jpeg/i.test(outputType)) {
+      dataUrl = canvas.toDataURL(outputType, 0.72);
     }
     return dataUrl;
   }
@@ -1050,6 +1667,133 @@
     const pos = document.getElementById('fieldPosition');
     if (name) name.addEventListener('input', (e) => { state.name = e.target.value; state.meta.skipped.basics = false; debounceSave(); syncPhotoInitials(); });
     if (pos) pos.addEventListener('input', (e) => { state.position = e.target.value; state.meta.skipped.basics = false; debounceSave(); });
+
+    const bindField = (id, key) => {
+      const el = document.getElementById(id);
+      if (el) el.addEventListener('input', (e) => {
+        state[key] = e.target.value;
+        state.meta.skipped.basics = false;
+        debounceSave();
+      });
+    };
+    bindField('fieldHandle', 'handle');
+    bindField('fieldHeadline', 'headline');
+    bindField('fieldLocation', 'location');
+    bindField('fieldPronouns', 'pronouns');
+    bindField('fieldIntro', 'intro');
+    bindField('fieldAge', 'age');
+
+    const roles = document.getElementById('fieldRoles');
+    if (roles) roles.addEventListener('input', (e) => { state.roles = parseTagInput(e.target.value); state.meta.skipped.basics = false; debounceSave(); });
+    const ageVisible = document.getElementById('fieldAgeVisible');
+    if (ageVisible) ageVisible.addEventListener('change', (e) => { state.ageVisible = !!e.target.checked; debounceSave(); });
+    const available = document.getElementById('fieldAvailable');
+    if (available) available.addEventListener('change', (e) => { state.available = !!e.target.checked; state.availability = e.target.checked ? (state.availability || 'Available for work') : state.availability; debounceSave(); });
+
+    const cvIncluded = document.getElementById('fieldCvIncluded');
+    if (cvIncluded) cvIncluded.addEventListener('change', (e) => { if (!state.cv || typeof state.cv !== 'object') state.cv = { data:'',name:'',type:'',included:false }; state.cv.included = !!e.target.checked; debounceSave(); refreshLivePreview(); });
+
+    const cvInput = document.getElementById('cvUploadInput');
+    const cvDropzone = document.getElementById('cvUploadDropzone');
+    const removeCvBtn = document.getElementById('removeCvBtn');
+
+    if (cvInput) {
+      cvInput.addEventListener('change', (e) => {
+        const file = e.target.files && e.target.files[0];
+        if (file) processBasicsCvFile(file);
+        e.target.value = '';
+      });
+    }
+    if (removeCvBtn) {
+      removeCvBtn.addEventListener('click', () => {
+        state.cv = { data: '', name: '', type: '', included: false };
+        state.meta.skipped.basics = false;
+        debounceSave();
+        renderStep();
+        refreshLivePreview();
+      });
+    }
+    if (cvDropzone) {
+      ['dragenter', 'dragover'].forEach(evt => {
+        cvDropzone.addEventListener(evt, (e) => { e.preventDefault(); cvDropzone.classList.add('dragover'); });
+      });
+      ['dragleave', 'drop'].forEach(evt => {
+        cvDropzone.addEventListener(evt, (e) => { e.preventDefault(); cvDropzone.classList.remove('dragover'); });
+      });
+      cvDropzone.addEventListener('drop', (e) => {
+        const file = e.dataTransfer && e.dataTransfer.files && e.dataTransfer.files[0];
+        if (file) processBasicsCvFile(file);
+      });
+      cvDropzone.addEventListener('keydown', (e) => {
+        if (e.key === 'Enter' || e.key === ' ') {
+          e.preventDefault();
+          if (cvInput) cvInput.click();
+        }
+      });
+    }
+  }
+
+  function cvMimeFromName(name) {
+    const ext = String(name || '').split('.').pop().toLowerCase();
+    if (ext === 'pdf') return 'application/pdf';
+    if (ext === 'docx') return 'application/vnd.openxmlformats-officedocument.wordprocessingml.document';
+    return '';
+  }
+
+  function validateCvFile(file) {
+    if (!file) return 'Please choose a CV file.';
+    const ext = String(file.name || '').split('.').pop().toLowerCase();
+    if (!['pdf', 'docx'].includes(ext)) return 'Please choose a PDF or DOCX file.';
+    if (file.size > CV_MAX_BYTES) return 'This CV is too large to embed. Please choose a file under 2 MB.';
+    return '';
+  }
+
+  function readFileAsDataUrl(file) {
+    return new Promise((resolve, reject) => {
+      const reader = new FileReader();
+      reader.onload = () => resolve(String(reader.result));
+      reader.onerror = () => reject(reader.error || new Error('Could not read file'));
+      reader.readAsDataURL(file);
+    });
+  }
+
+  function storeCvFile(file) {
+    if (validateCvFile(file)) return Promise.resolve(false);
+    return readFileAsDataUrl(file)
+      .then(data => {
+        state.cv = {
+          data,
+          name: String(file.name || 'cv').trim(),
+          type: String(file.type || cvMimeFromName(file.name))
+        };
+        state.meta.skipped.basics = false;
+        return true;
+      })
+      .catch(() => false);
+  }
+
+  function showCvUploadError(msg) {
+    const errEl = document.getElementById('cvUploadError');
+    if (!errEl) return;
+    errEl.textContent = msg || '';
+    errEl.classList.toggle('hidden', !msg);
+  }
+
+  function processBasicsCvFile(file) {
+    showCvUploadError('');
+    const error = validateCvFile(file);
+    if (error) { showCvUploadError(error); return; }
+    storeCvFile(file).then(ok => {
+      if (!ok) {
+        showCvUploadError('Sorry, that CV could not be read. Please try another file.');
+        return;
+      }
+      state.meta.skipped.basics = false;
+      persistState();
+      showSaveState('saved');
+      renderStep();
+      refreshLivePreview();
+    });
   }
 
   function syncPhotoInitials() {
@@ -1068,10 +1812,110 @@
     if (about) about.addEventListener('input', (e) => { state.about = e.target.value; state.meta.skipped.about = false; debounceSave(); });
   }
 
-  // ---- Skills (tags) ----
+  // ---- Extras (stats, services, client logos) ----
+  function bindExtrasEvents() {
+    if (!Array.isArray(state.certifications)) state.certifications = [];
+    if (!Array.isArray(state.languages)) state.languages = [];
+    if (!Array.isArray(state.services)) state.services = [];
+    if (!Array.isArray(state.stats)) state.stats = [];
+    if (!Array.isArray(state.logos)) state.logos = Array.isArray(state.clientLogos) ? state.clientLogos : [];
+
+    const add = (id, arr, item, focusSel) => {
+      const btn = document.getElementById(id);
+      if (btn) btn.addEventListener('click', () => { arr.push(item); state.meta.skipped.extras = false; debounceSave(); renderStep(); focusLastOf(focusSel); });
+    };
+    add('addCertBtn', state.certifications, { id: uid(), title:'', issuer:'', year:'', description:'' }, '#certsList input');
+    add('addLangBtn', state.languages, { id: uid(), name:'', level:'' }, '#langsList input');
+    add('addServiceBtn', state.services, { id: uid(), title:'', subtitle:'', items:[], price:'' }, '#servicesList input');
+    add('addStatBtn', state.stats, { id: uid(), value:'', label:'' }, '#statsList input');
+    add('addLogoBtn', state.logos, { id: uid(), name:'', image:'' }, '#logosList input');
+
+    bindRepeatableInputs('[data-cert-field]', state.certifications, 'extras');
+    bindRemoveButtons('[data-remove-cert]', state.certifications);
+    bindRepeatableInputs('[data-lang-field]', state.languages, 'extras');
+    bindRemoveButtons('[data-remove-lang]', state.languages);
+    bindRepeatableInputs('[data-service-field]', state.services, 'extras');
+    bindRemoveButtons('[data-remove-service]', state.services);
+    bindRepeatableInputs('[data-stat-field]', state.stats, 'extras');
+    bindRemoveButtons('[data-remove-stat]', state.stats);
+    bindRepeatableInputs('[data-logo-field]', state.logos, 'extras');
+    bindRemoveButtons('[data-remove-logo]', state.logos);
+
+    document.querySelectorAll('[data-service-items]').forEach(el => {
+      el.addEventListener('input', (e) => {
+        const i = Number(e.currentTarget.getAttribute('data-service-items'));
+        if (!Number.isFinite(i) || !state.services[i]) return;
+        state.services[i].items = parsePointInput(e.target.value);
+        state.meta.skipped.extras = false;
+        debounceSave();
+      });
+    });
+
+    const clientsText = document.getElementById('clientsText');
+    if (clientsText) clientsText.addEventListener('input', (e) => { state.clientsText = e.target.value; state.meta.skipped.extras = false; debounceSave(); });
+
+    document.querySelectorAll('[data-logo-image]').forEach(el => {
+      el.addEventListener('change', async (e) => {
+        const i = Number(e.currentTarget.getAttribute('data-logo-image'));
+        const file = e.target.files && e.target.files[0];
+        if (!Number.isFinite(i) || !file) return;
+        if (!file.type.match(/^image\/(jpeg|png|webp)$/)) { showToastMessage('Use a JPG, PNG, or WEBP image.'); return; }
+        if (file.size > 5 * 1024 * 1024) { showToastMessage('Please use an image under 5 MB.'); return; }
+        const data = await readFileAsDataURL(file);
+        if (!state.logos[i]) return;
+        state.logos[i].image = data;
+        state.meta.skipped.extras = false;
+        debounceSave();
+        renderStep();
+      });
+    });
+    document.querySelectorAll('[data-remove-logo-image]').forEach(btn => {
+      btn.addEventListener('click', (e) => {
+        const i = Number(e.currentTarget.getAttribute('data-remove-logo-image'));
+        if (!Number.isFinite(i) || !state.logos[i]) return;
+        state.logos[i].image = '';
+        debounceSave(); renderStep();
+      });
+    });
+    document.querySelectorAll('[data-logo-dropzone]').forEach(zone => {
+      const idx = Number(zone.getAttribute('data-logo-dropzone'));
+      ['dragenter','dragover'].forEach(evt => zone.addEventListener(evt, (e)=>{ e.preventDefault(); zone.classList.add('dragover'); }));
+      ['dragleave','drop'].forEach(evt => zone.addEventListener(evt, (e)=>{ e.preventDefault(); zone.classList.remove('dragover'); }));
+      zone.addEventListener('drop', async (e) => {
+        const file = e.dataTransfer && e.dataTransfer.files && e.dataTransfer.files[0];
+        if (!file || !Number.isFinite(idx) || !state.logos[idx]) return;
+        if (!file.type.match(/^image\/(jpeg|png|webp)$/)) { showToastMessage('Use a JPG, PNG, or WEBP image.'); return; }
+        if (file.size > 5 * 1024 * 1024) { showToastMessage('Please use an image under 5 MB.'); return; }
+        state.logos[idx].image = await readFileAsDataURL(file);
+        debounceSave(); renderStep();
+      });
+    });
+  }
+
   function bindSkillsEvents() {
     const input = document.getElementById('skillInput');
     const addBtn = document.getElementById('addSkillBtn');
+    if (!Array.isArray(state.skills)) state.skills = [];
+    // Normalize skill entries: accept legacy strings or canonical {name, level} objects.
+    // Filter out entries with an empty name and dedupe by lowercase name (keep first).
+    const seenSkillNames = new Set();
+    const normalizedSkills = [];
+    for (const s of state.skills) {
+      let name;
+      let level = null;
+      if (s && typeof s === 'object') {
+        name = String(s.name != null ? s.name : '').trim();
+        if (s.level != null) level = Number(s.level) || null;
+      } else {
+        name = String(s == null ? '' : s).trim();
+      }
+      if (!name) continue;
+      const key = name.toLowerCase();
+      if (seenSkillNames.has(key)) continue;
+      seenSkillNames.add(key);
+      normalizedSkills.push({ name, level });
+    }
+    state.skills = normalizedSkills;
     const errorEl = document.getElementById('skillError');
 
     const showSkillError = (msg) => {
@@ -1080,14 +1924,41 @@
       errorEl.classList.toggle('hidden', !msg);
     };
 
+    // Parse comma/newline separated text into skill names (deduped).
+    const parseSkillNames = (value) => {
+      const names = [];
+      const seen = new Set();
+      String(value || '').split(/[\n,]+/).forEach(part => {
+        const n = String(part || '').trim();
+        if (!n) return;
+        const key = n.toLowerCase();
+        if (seen.has(key)) return;
+        seen.add(key);
+        names.push(n);
+      });
+      return names;
+    };
+
+    const skillExists = (name) => state.skills.some(s => s.name.toLowerCase() === String(name).toLowerCase());
+
+    const addSkillNames = (names) => {
+      let added = false;
+      for (const n of names) {
+        if (skillExists(n)) continue;
+        state.skills.push({ name: n, level: null });
+        state.meta.skipped.skills = false;
+        added = true;
+      }
+      return added;
+    };
+
     const addSkill = () => {
       if (!input) return;
       const val = input.value.trim();
       if (!val) { showSkillError('Type a skill before adding.'); input.focus(); return; }
-      const exists = state.skills.some(s => s.toLowerCase() === val.toLowerCase());
-      if (exists) { showSkillError('That skill is already in your list.'); input.focus(); return; }
-      state.skills.push(val);
-      state.meta.skipped.skills = false;
+      const names = parseSkillNames(val);
+      if (!names.length) { showSkillError('Type a skill before adding.'); input.focus(); return; }
+      if (!addSkillNames(names)) { showSkillError('That skill is already in your list.'); input.focus(); return; }
       input.value = '';
       showSkillError('');
       debounceSave();
@@ -1113,7 +1984,16 @@
           if (next) next.focus();
         }
       });
-      input.addEventListener('input', () => showSkillError(''));
+      input.addEventListener('input', () => {
+        const val = input.value;
+        if (!val || !val.trim()) { showSkillError(''); return; }
+        // The skills input parses comma/newline separated text into skill objects
+        // and updates state.skills (deduped; existing skills are kept).
+        const names = parseSkillNames(val);
+        if (!names.length) { showSkillError(''); return; }
+        addSkillNames(names);
+        showSkillError('');
+      });
     }
 
     document.querySelectorAll('[data-remove-skill]').forEach(btn => {
@@ -1127,13 +2007,25 @@
         if (next) next.focus();
       });
     });
+
+    // Level selects (if any are rendered): data-skill-level="index"
+    document.querySelectorAll('[data-skill-level]').forEach(el => {
+      el.addEventListener('change', (e) => {
+        const i = Number(e.currentTarget.getAttribute('data-skill-level'));
+        if (!Number.isFinite(i) || !state.skills[i]) return;
+        state.skills[i].level = (e.target.value == null || e.target.value === '') ? null : (Number(e.target.value) || null);
+        state.meta.skipped.skills = false;
+        debounceSave();
+      });
+    });
   }
 
   // ---- Experience ----
   function bindExperienceEvents() {
     const addBtn = document.getElementById('addExperienceBtn');
     if (addBtn) addBtn.addEventListener('click', () => {
-      state.experience.push({ id: uid(), role: '', company: '', start: '', end: '', description: '' });
+      if (!Array.isArray(state.experience)) state.experience = [];
+      state.experience.push({ id: uid(), role: '', company: '', start: '', end: '', details: [] });
       state.meta.skipped.experience = false;
       debounceSave();
       renderStep();
@@ -1141,13 +2033,33 @@
     });
     bindRepeatableInputs('[data-exp-field]', state.experience, 'experience');
     bindRemoveButtons('[data-remove-exp]', state.experience);
+    document.querySelectorAll('[data-exp-details]').forEach(el => {
+      el.addEventListener('input', (e) => {
+        const i = Number(e.currentTarget.getAttribute('data-exp-details'));
+        if (!Number.isFinite(i) || !state.experience[i]) return;
+        state.experience[i].details = parsePointInput(e.target.value);
+        state.meta.skipped.experience = false;
+        debounceSave();
+      });
+    });
+    document.querySelectorAll('[data-move-exp]').forEach(btn => {
+      btn.addEventListener('click', (e) => {
+        const i = Number(e.currentTarget.getAttribute('data-move-exp'));
+        const dir = Number(e.currentTarget.getAttribute('data-dir'));
+        const j = i + dir;
+        if (!Number.isFinite(i)||!Number.isFinite(j)||j<0||j>=state.experience.length) return;
+        const [it] = state.experience.splice(i,1); state.experience.splice(j,0,it);
+        debounceSave(); renderStep();
+      });
+    });
   }
 
   // ---- Education ----
   function bindEducationEvents() {
     const addBtn = document.getElementById('addEducationBtn');
     if (addBtn) addBtn.addEventListener('click', () => {
-      state.education.push({ id: uid(), degree: '', school: '', start: '', end: '', description: '' });
+      if (!Array.isArray(state.education)) state.education = [];
+      state.education.push({ id: uid(), school: '', degree: '', start: '', end: '', grade: '' });
       state.meta.skipped.education = false;
       debounceSave();
       renderStep();
@@ -1155,13 +2067,24 @@
     });
     bindRepeatableInputs('[data-edu-field]', state.education, 'education');
     bindRemoveButtons('[data-remove-edu]', state.education);
+    document.querySelectorAll('[data-move-edu]').forEach(btn => {
+      btn.addEventListener('click', (e) => {
+        const i = Number(e.currentTarget.getAttribute('data-move-edu'));
+        const dir = Number(e.currentTarget.getAttribute('data-dir'));
+        const j = i + dir;
+        if (!Number.isFinite(i)||!Number.isFinite(j)||j<0||j>=state.education.length) return;
+        const [it] = state.education.splice(i,1); state.education.splice(j,0,it);
+        debounceSave(); renderStep();
+      });
+    });
   }
 
   // ---- Projects ----
   function bindProjectsEvents() {
     const addBtn = document.getElementById('addProjectBtn');
     if (addBtn) addBtn.addEventListener('click', () => {
-      state.projects.push({ id: uid(), name: '', description: '', link: '' });
+      if (!Array.isArray(state.projects)) state.projects = [];
+      state.projects.push({ id: uid(), title: '', description: '', image: '', tags: [], category: '', year: '', points: [], demo: '', code: '' });
       state.meta.skipped.projects = false;
       debounceSave();
       renderStep();
@@ -1169,6 +2092,100 @@
     });
     bindRepeatableInputs('[data-proj-field]', state.projects, 'projects');
     bindRemoveButtons('[data-remove-proj]', state.projects);
+    document.querySelectorAll('[data-move-proj]').forEach(btn => {
+      btn.addEventListener('click', (e) => {
+        const i = Number(e.currentTarget.getAttribute('data-move-proj'));
+        const dir = Number(e.currentTarget.getAttribute('data-dir'));
+        const j = i + dir;
+        if (!Number.isFinite(i)||!Number.isFinite(j)||j<0||j>=state.projects.length) return;
+        const [it] = state.projects.splice(i,1); state.projects.splice(j,0,it);
+        debounceSave(); renderStep();
+      });
+    });
+    bindProjectExtraEvents();
+  }
+
+  function bindProjectExtraEvents() {
+    document.querySelectorAll('[data-proj-tags]').forEach(el => {
+      el.addEventListener('input', (e) => {
+        const i = Number(e.currentTarget.getAttribute('data-proj-tags'));
+        if (!Number.isFinite(i) || !state.projects[i]) return;
+        state.projects[i].tags = parseTagInput(e.target.value);
+        state.meta.skipped.projects = false;
+        debounceSave();
+      });
+    });
+
+    document.querySelectorAll('[data-proj-points]').forEach(el => {
+      el.addEventListener('input', (e) => {
+        const i = Number(e.currentTarget.getAttribute('data-proj-points'));
+        if (!Number.isFinite(i) || !state.projects[i]) return;
+        state.projects[i].points = parsePointInput(e.target.value);
+        state.meta.skipped.projects = false;
+        debounceSave();
+      });
+    });
+
+    document.querySelectorAll('[data-proj-image]').forEach(el => {
+      el.addEventListener('change', (e) => {
+        const i = Number(e.currentTarget.getAttribute('data-proj-image'));
+        const file = e.target.files && e.target.files[0];
+        if (Number.isFinite(i) && file) processProjectImage(i, file);
+        e.target.value = '';
+      });
+    });
+
+    document.querySelectorAll('[data-proj-dropzone]').forEach(zone => {
+      const i = Number(zone.getAttribute('data-proj-dropzone'));
+      ['dragenter', 'dragover'].forEach(evt => {
+        zone.addEventListener(evt, (e) => { e.preventDefault(); zone.classList.add('dragover'); });
+      });
+      ['dragleave', 'drop'].forEach(evt => {
+        zone.addEventListener(evt, (e) => { e.preventDefault(); zone.classList.remove('dragover'); });
+      });
+      zone.addEventListener('drop', (e) => {
+        const file = e.dataTransfer && e.dataTransfer.files && e.dataTransfer.files[0];
+        if (Number.isFinite(i) && file) processProjectImage(i, file);
+      });
+    });
+
+    document.querySelectorAll('[data-remove-proj-image]').forEach(btn => {
+      btn.addEventListener('click', (e) => {
+        const i = Number(e.currentTarget.getAttribute('data-remove-proj-image'));
+        if (!Number.isFinite(i) || !state.projects[i]) return;
+        state.projects[i].image = '';
+        debounceSave();
+        renderStep();
+      });
+    });
+  }
+
+  function processProjectImage(index, file) {
+    if (!state.projects[index]) return;
+    const allowed = ['image/jpeg', 'image/png', 'image/webp'];
+    if (!allowed.includes(file.type)) {
+      showToastMessage('Please use a JPG, PNG, or WEBP screenshot.');
+      return;
+    }
+    if (file.size > IMAGE_MAX_BYTES) {
+      showToastMessage('This screenshot is too large. Please choose one under 5 MB.');
+      return;
+    }
+
+    readFileAsDataUrl(file)
+      .then(data => new Promise((resolve, reject) => {
+        const img = new Image();
+        img.onload = () => resolve(img);
+        img.onerror = () => reject(new Error('Image could not load'));
+        img.src = data;
+      }))
+      .then(img => {
+        state.projects[index].image = resizeImageToDataURL(img, IMAGE_MAX_DIM, 'image/jpeg', 0.82);
+        state.meta.skipped.projects = false;
+        debounceSave();
+        renderStep();
+      })
+      .catch(() => showToastMessage('Sorry, that screenshot could not be read.'));
   }
 
   // ---- Contact ----
@@ -1176,32 +2193,42 @@
     const map = {
       contactEmail: 'email',
       contactPhone: 'phone',
-      contactLocation: 'location',
-      contactWebsite: 'website'
+      contactAddress: 'address'
     };
     Object.keys(map).forEach(id => {
       const el = document.getElementById(id);
       if (!el) return;
       el.addEventListener('input', (e) => {
+        if (!state.contact || typeof state.contact !== 'object') state.contact = { email:'', phone:'', address:'', addressVisible:false };
         state.contact[map[id]] = e.target.value;
         state.meta.skipped.contact = false;
         debounceSave();
       });
     });
+    const vis = document.getElementById('contactAddressVisible');
+    if (vis) vis.addEventListener('change', (e) => {
+      if (!state.contact || typeof state.contact !== 'object') state.contact = { email:'', phone:'', address:'', addressVisible:false };
+      state.contact.addressVisible = !!e.target.checked;
+      state.meta.skipped.contact = false;
+      debounceSave();
+    });
   }
 
   // ---- Socials ----
   function bindSocialsEvents() {
-    const addBtn = document.getElementById('addSocialBtn');
-    if (addBtn) addBtn.addEventListener('click', () => {
-      state.socials.push({ id: uid(), label: '', url: '' });
-      state.meta.skipped.socials = false;
-      debounceSave();
-      renderStep();
-      focusLastOf('#socialsList input');
+    document.querySelectorAll('[data-social-key]').forEach(el => {
+      el.addEventListener('input', (e) => {
+        const key = e.currentTarget.getAttribute('data-social-key');
+        if (!state.socials || typeof state.socials !== 'object' || Array.isArray(state.socials)) {
+          state.socials = { linkedin:'', github:'', instagram:'', telegram:'', website:'' };
+        }
+        if (key && Object.prototype.hasOwnProperty.call(state.socials, key)) {
+          state.socials[key] = e.target.value;
+          state.meta.skipped.socials = false;
+          debounceSave();
+        }
+      });
     });
-    bindRepeatableInputs('[data-social-field]', state.socials, 'socials');
-    bindRemoveButtons('[data-remove-social]', state.socials);
   }
 
   // Generic helpers for repeatable items
@@ -1219,6 +2246,7 @@
         debounceSave();
       };
       el.addEventListener('input', handler);
+      if (el.tagName === 'SELECT') el.addEventListener('change', handler);
     });
   }
 
@@ -1245,14 +2273,10 @@
   // --------------------------------------------------
   function getTemplates() {
     const reg = window.PortfolioTemplates || {};
-    // Fixed order for display
-    const order = ['minimal', 'dark-developer', 'creative'];
+    // Fixed order for display. Only show the intended portfolio templates.
+    const order = ['sunny', 'editorial', 'playful', 'blossom', 'neon'];
     const list = [];
     order.forEach(id => { if (reg[id]) list.push({ id, ...reg[id] }); });
-    // Include any other registered templates
-    Object.keys(reg).forEach(id => {
-      if (!order.includes(id)) list.push({ id, ...reg[id] });
-    });
     return list;
   }
 
@@ -1265,7 +2289,7 @@
   }
 
   function getSelectedTemplate() {
-    return getTemplateById(state.meta.selectedTemplate) || getTemplateById('minimal');
+    return getTemplateById(state.meta.selectedTemplate) || getTemplateById('sunny');
   }
 
   function renderGallery() {
@@ -1274,7 +2298,7 @@
     const templates = getTemplates();
     const selectedId = (getSelectedTemplate() || {}).id;
 
-    grid.innerHTML = templates.map(t => {
+    grid.innerHTML = templates.map((t, i) => {
       const isSelected = t.id === selectedId;
       const desc = escapeHTML(t.description || '');
       const name = escapeHTML(t.name || t.id);
@@ -1282,9 +2306,9 @@
         ? '<span class="template-card-badge">Selected</span>'
         : '<span class="template-card-badge muted">Template</span>';
       return `
-        <div class="template-card ${isSelected ? 'is-selected' : ''}" data-template-id="${escapeHTML(t.id)}" tabindex="0" role="button" aria-label="Select ${name} template" aria-pressed="${isSelected ? 'true' : 'false'}">
+        <div class="template-card ${isSelected ? 'is-selected' : ''}" data-template-id="${escapeHTML(t.id)}" tabindex="0" role="button" aria-label="Select ${name} template" aria-pressed="${isSelected ? 'true' : 'false'}" style="--stagger:${i};">
           <div class="template-thumb">
-            <iframe title="${name} preview" loading="lazy" sandbox="allow-same-origin" data-thumb-iframe="${escapeHTML(t.id)}"></iframe>
+            <iframe title="${name} preview" loading="lazy" sandbox="allow-scripts" data-thumb-iframe="${escapeHTML(t.id)}"></iframe>
           </div>
           <div class="template-card-body">
             <div>
@@ -1351,6 +2375,31 @@
   // --------------------------------------------------
   let livePreviewMode = 'desktop';
 
+  function motionOptions(forExport) {
+    return {
+      motion: state.meta.motion !== false,
+      showToggle: !!forExport && !!state.meta.motionToggled,
+      embedMotion: true
+    };
+  }
+
+  function syncMotionToggle() {
+    const btn = document.getElementById('btnMotionToggle');
+    if (!btn) return;
+    const on = state.meta.motion !== false;
+    btn.classList.toggle('is-on', on);
+    btn.setAttribute('aria-checked', String(on));
+    btn.title = on ? 'Animations on' : 'Animations off';
+  }
+
+  function setMotionEnabled(on) {
+    state.meta.motion = !!on;
+    state.meta.motionToggled = true;
+    debounceSave();
+    syncMotionToggle();
+    refreshLivePreview();
+  }
+
   function refreshLivePreview() {
     const iframe = document.getElementById('livePreviewIframe');
     const mobileIframe = document.getElementById('mobilePreviewIframe');
@@ -1358,16 +2407,27 @@
     if (!t) return;
     let html = '';
     try {
-      html = t.render(buildTemplateData());
+      html = t.render(buildTemplateData(), motionOptions(false));
     } catch (e) {
       console.error('Live preview render error', e);
       return;
     }
-    if (iframe) iframe.srcdoc = html;
-    if (mobileIframe) mobileIframe.srcdoc = html;
+    setIframeHtml(iframe, html);
+    setIframeHtml(mobileIframe, html);
 
     const nameEl = document.getElementById('livePreviewTemplateName');
     if (nameEl) nameEl.textContent = (t.name || 'Template') + ' template';
+  }
+
+  function setIframeHtml(iframe, html) {
+    if (!iframe) return;
+    // Cross-fade on template switches/refreshes.
+    iframe.classList.add('is-swapping');
+    window.setTimeout(() => {
+      iframe.srcdoc = html;
+      // allow load to settle
+      window.setTimeout(() => iframe.classList.remove('is-swapping'), 120);
+    }, 80);
   }
 
   function applyLivePreviewMode(mode) {
@@ -1412,8 +2472,14 @@
     document.getElementById('chromeTitle').textContent = (slugify(state.name) || 'portfolio') + '.html';
 
     const iframe = document.getElementById('previewIframe');
-    const html = t.render(buildTemplateData());
-    iframe.srcdoc = html;
+    let html = '';
+    try {
+      html = t.render(buildTemplateData(), motionOptions(false));
+    } catch (e) {
+      console.error('Preview render error', e);
+      html = '<!DOCTYPE html><html><body><p>Preview could not be rendered.</p></body></html>';
+    }
+    setIframeHtml(iframe, html);
 
     applyPreviewMode(state._previewMode || 'desktop');
   }
@@ -1435,49 +2501,187 @@
     btnMobile.setAttribute('aria-pressed', String(isMobile));
   }
 
-  // Build a clean data object for templates (no meta, trimmed, filtered empties where appropriate)
+  // Build a clean data object for templates (canonical + compatibility aliases)
   function buildTemplateData() {
     const d = state;
-    const clean = {
-      photo: d.photo || '',
-      name: str(d.name).trim(),
-      position: str(d.position).trim(),
-      age: str(d.age).trim(),
-      about: str(d.about).trim(),
-      skills: (d.skills || []).map(s => str(s).trim()).filter(Boolean),
-      experience: (d.experience || []).map(x => ({
+    const contact = d.contact || {};
+    const cv = d.cv || {};
+    const socialsObj = (d.socials && typeof d.socials === 'object' && !Array.isArray(d.socials)) ? d.socials : {};
+    const socialArr = [
+      { label: 'LinkedIn', url: str(socialsObj.linkedin).trim() },
+      { label: 'GitHub', url: str(socialsObj.github).trim() },
+      { label: 'Instagram', url: str(socialsObj.instagram).trim() },
+      { label: 'Telegram', url: str(socialsObj.telegram).trim() },
+      { label: 'Website', url: str(socialsObj.website).trim() }
+    ].filter(x => safeHref(x.url));
+    const skills = (Array.isArray(d.skills) ? d.skills : []).map(s => {
+      if (typeof s === 'string') return { name: str(s).trim(), level: null };
+      if (s && typeof s === 'object') return { name: str(s.name).trim(), level: (Number.isFinite(Number(s.level)) ? Math.max(0, Math.min(100, Number(s.level))) : null) };
+      return { name: '', level: null };
+    }).filter(s => s.name);
+    const skillNames = skills.map(s => s.name);
+    const projects = (Array.isArray(d.projects) ? d.projects : []).map(p => ({
+      title: str(p.title || p.name).trim(),
+      description: str(p.description).trim(),
+      image: safeDataUrl(p.image, ['image/jpeg', 'image/png', 'image/webp']),
+      tags: cleanStringList(p.tags),
+      category: str(p.category).trim(),
+      year: str(p.year).trim(),
+      points: cleanStringList(p.points),
+      demo: safeHref(p.demo || p.link) ? str(p.demo || p.link).trim() : str(p.demo || p.link).trim(),
+      code: safeHref(p.code || p.codeLink) ? str(p.code || p.codeLink).trim() : str(p.code || p.codeLink).trim(),
+      // compat
+      name: str(p.title || p.name).trim(),
+      link: str(p.demo || p.link).trim(),
+      codeLink: str(p.code || p.codeLink).trim()
+    })).filter(p => p.title || p.description || p.image || p.demo || p.code || p.tags.length || p.points.length || p.category || p.year);
+    const experience = (Array.isArray(d.experience) ? d.experience : []).map(x => {
+      const details = cleanStringList(x.details);
+      const desc = details.join('\n');
+      return {
         role: str(x.role).trim(),
         company: str(x.company).trim(),
         start: str(x.start).trim(),
         end: str(x.end).trim(),
-        description: str(x.description).trim()
-      })).filter(x => x.role || x.company || x.description || x.start || x.end),
-      education: (d.education || []).map(x => ({
-        degree: str(x.degree).trim(),
-        school: str(x.school).trim(),
-        start: str(x.start).trim(),
-        end: str(x.end).trim(),
-        description: str(x.description).trim()
-      })).filter(x => x.degree || x.school || x.description || x.start || x.end),
-      projects: (d.projects || []).map(x => ({
-        name: str(x.name).trim(),
-        description: str(x.description).trim(),
-        link: str(x.link).trim()
-      })).filter(x => x.name || x.description || x.link),
-      contact: {
-        email: str(d.contact.email).trim(),
-        phone: str(d.contact.phone).trim(),
-        location: str(d.contact.location).trim(),
-        website: str(d.contact.website).trim()
+        details,
+        description: desc
+      };
+    }).filter(x => x.role || x.company || x.details.length || x.start || x.end);
+    const education = (Array.isArray(d.education) ? d.education : []).map(x => ({
+      school: str(x.school).trim(),
+      degree: str(x.degree).trim(),
+      start: str(x.start).trim(),
+      end: str(x.end).trim(),
+      grade: str(x.grade || x.gpa).trim(),
+      // compat
+      gpa: str(x.grade || x.gpa).trim(),
+      description: '',
+      kind: 'education'
+    })).filter(x => x.school || x.degree || x.start || x.end || x.grade);
+    const certifications = (Array.isArray(d.certifications) ? d.certifications : []).map(x => ({
+      title: str(x.title || x.name).trim(),
+      issuer: str(x.issuer || x.school).trim(),
+      year: str(x.year || x.end || x.start).trim(),
+      description: str(x.description).trim()
+    })).filter(x => x.title || x.issuer || x.year || x.description);
+    const languages = (Array.isArray(d.languages) ? d.languages : []).map(x => ({
+      name: str(x.name).trim(),
+      level: str(x.level).trim()
+    })).filter(x => x.name || x.level);
+    const services = (Array.isArray(d.services) ? d.services : []).map(x => {
+      const items = cleanStringList(x.items);
+      const desc = items.length ? items.join(', ') : str(x.description).trim();
+      return {
+        title: str(x.title).trim(),
+        subtitle: str(x.subtitle).trim(),
+        items,
+        price: str(x.price).trim(),
+        description: desc
+      };
+    }).filter(x => x.title || x.subtitle || x.items.length || x.price || x.description);
+    const stats = (Array.isArray(d.stats) ? d.stats : []).map(x => ({
+      value: str(x.value).trim(),
+      label: str(x.label).trim()
+    })).filter(x => x.value && x.label);
+    const logos = (Array.isArray(d.logos) ? d.logos : (Array.isArray(d.clientLogos) ? d.clientLogos : [])).map(x => ({
+      name: str(x.name).trim(),
+      image: safeDataUrl(x.image, ['image/jpeg', 'image/png', 'image/webp'])
+    })).filter(x => x.name || x.image);
+    const roles = cleanStringList(d.roles);
+    const position = str(d.position).trim() || roles[0] || '';
+    const address = str(contact.address).trim();
+    const showAddress = !!contact.addressVisible && !!address;
+    const age = str(d.age).trim();
+    const showAge = !!d.ageVisible && !!age;
+
+    return {
+      // canonical
+      name: str(d.name).trim(),
+      handle: str(d.handle).trim(),
+      pronouns: str(d.pronouns).trim(),
+      age: showAge ? age : '',
+      position,
+      roles,
+      headline: str(d.headline).trim() || position,
+      intro: str(d.intro).trim(),
+      about: str(d.about).trim(),
+      location: str(d.location).trim(),
+      available: !!d.available,
+      photo: safeDataUrl(d.photo, ['image/jpeg', 'image/png', 'image/webp']) || str(d.photo || ''),
+      // canonical: cv string is the downloadable CV reference when included; cvFile keeps metadata
+      cv: (function(){ const data = safeDataUrl(cv.data, ['application/pdf','application/vnd.openxmlformats-officedocument.wordprocessingml.document']); return (cv.included && data) ? data : ''; })(),
+      cvFile: {
+        data: safeDataUrl(cv.data, ['application/pdf','application/vnd.openxmlformats-officedocument.wordprocessingml.document']),
+        name: str(cv.name).trim(),
+        type: str(cv.type).trim(),
+        included: !!cv.included
       },
-      socials: (d.socials || []).map(x => ({
-        label: str(x.label).trim(),
-        url: str(x.url).trim()
-      })).filter(x => x.label || x.url),
-      // Flags for skipped sections (template can also check emptiness)
-      skipped: { ...(d.meta.skipped || {}) }
+      // legacy object shape used by existing templates
+      cvObject: {
+        data: (cv.included ? safeDataUrl(cv.data, ['application/pdf','application/vnd.openxmlformats-officedocument.wordprocessingml.document']) : ''),
+        name: str(cv.name).trim(),
+        type: str(cv.type).trim()
+      },
+      contact: {
+        email: str(contact.email).trim(),
+        phone: str(contact.phone).trim(),
+        address: showAddress ? address : '',
+        // compat
+        location: str(d.location).trim(),
+        website: str(socialsObj.website).trim()
+      },
+      socials: {
+        linkedin: str(socialsObj.linkedin).trim(),
+        github: str(socialsObj.github).trim(),
+        instagram: str(socialsObj.instagram).trim(),
+        telegram: str(socialsObj.telegram).trim(),
+        website: str(socialsObj.website).trim()
+      },
+      socialsList: socialArr,
+      // legacy: many existing templates expect socials as array
+      socialLinksCompat: socialArr,
+      skills,
+      experience,
+      education,
+      projects,
+      certifications,
+      languages,
+      services,
+      stats,
+      clientsText: str(d.clientsText).trim(),
+      logos,
+
+      // compatibility for existing templates
+      availability: str(d.availability).trim() || (d.available ? 'Available for work' : ''),
+      heroButtons: (Array.isArray(d.heroButtons) ? d.heroButtons : [])
+        .map(b => ({ label: str(b && b.label).trim(), url: str(b && b.url).trim() }))
+        .filter(b => b.label && safeHref(b.url))
+        .slice(0, 2),
+      clientLogos: logos,
+      socialLinks: socialArr,
+      socialsList: socialArr,
+      social: socialsObj,
+      // expose both: skill objects canonical + names for legacy templates
+      skillItems: skills,
+      skillsList: skillNames,
+      skillsText: skillNames,
+      // skill names array in the same `skills` slot would break canonical templates, so keep canonical as objects
+      // and also provide plain strings for old templates that expect strings.
+      skillNames: skillNames,
+      contactLegacy: {
+        email: str(contact.email).trim(),
+        phone: str(contact.phone).trim(),
+        location: str(d.location).trim(),
+        website: str(socialsObj.website).trim(),
+        address: showAddress ? address : ''
+      },
+      contactInfo: {
+        email: str(contact.email).trim(),
+        phone: str(contact.phone).trim(),
+        location: str(d.location).trim(),
+        website: str(socialsObj.website).trim()
+      }
     };
-    return clean;
   }
 
   function slugify(name) {
@@ -1495,7 +2699,7 @@
   function downloadPortfolio() {
     const t = getSelectedTemplate();
     if (!t) return;
-    const html = t.render(buildTemplateData());
+    const html = t.render(buildTemplateData(), motionOptions(true));
     const filename = (slugify(state.name) || 'my-portfolio') + '-portfolio.html';
 
     const blob = new Blob([html], { type: 'text/html;charset=utf-8' });
@@ -1597,18 +2801,22 @@
       window.PortfolioCVParser.parseFile(file)
         .then(result => {
           applyCvResult(result);
-          status.textContent = 'Done! Your form has been pre-filled. Review and adjust anything you like.';
-          status.className = 'status-msg success';
-          parseBtn.textContent = 'Read my CV';
-          parseBtn.disabled = false;
-          setTimeout(() => {
-            closeCvModal();
-            currentStep = 0;
-            showScreen('wizard');
-            renderStep();
-            updateWizardChrome();
-            refreshLivePreview();
-          }, 900);
+          return storeCvFile(file).then(embedded => {
+            status.textContent = embedded
+              ? 'Done! Your form has been pre-filled and your CV is ready for the Download CV button.'
+              : 'Done! Your form has been pre-filled. To add a Download CV button, upload a PDF or DOCX under 2 MB in Basics.';
+            status.className = 'status-msg success';
+            parseBtn.textContent = 'Read my CV';
+            parseBtn.disabled = false;
+            setTimeout(() => {
+              closeCvModal();
+              currentStep = 0;
+              showScreen('wizard');
+              renderStep();
+              updateWizardChrome();
+              refreshLivePreview();
+            }, 900);
+          });
         })
         .catch(err => {
           console.error('CV parse error:', err);
@@ -1650,13 +2858,16 @@
       state.education = result.education.map(x => ({
         id: uid(),
         degree: str(x.degree), school: str(x.school),
-        start: str(x.start), end: str(x.end), description: str(x.description)
+        start: str(x.start), end: str(x.end), description: str(x.description),
+        kind: str(x.kind).toLowerCase() === 'certificate' ? 'certificate' : 'education',
+        gpa: str(x.gpa)
       }));
     }
     if (Array.isArray(result.projects) && result.projects.length && state.projects.length === 0) {
       state.projects = result.projects.map(x => ({
         id: uid(),
-        name: str(x.name), description: str(x.description), link: str(x.link)
+        name: str(x.name), description: str(x.description), link: str(x.link),
+        image: '', tags: [], points: [], codeLink: '', year: '', category: ''
       }));
     }
     if (result.contact && typeof result.contact === 'object') {
@@ -1740,12 +2951,30 @@
       updateWizardChrome();
     });
 
+    // Data actions
+    const sampleBtn = document.getElementById('sampleDataBtn');
+    if (sampleBtn) sampleBtn.addEventListener('click', fillSampleData);
+    const exportBtn = document.getElementById('exportJsonBtn');
+    if (exportBtn) exportBtn.addEventListener('click', exportJson);
+    const importBtn = document.getElementById('importJsonBtn');
+    const importInput = document.getElementById('importJsonInput');
+    if (importBtn && importInput) {
+      importBtn.addEventListener('click', () => importInput.click());
+      importInput.addEventListener('change', async (e) => {
+        const file = e.target.files && e.target.files[0];
+        if (!file) return;
+        try { await importJsonFile(file); }
+        catch (err) { showToastMessage(err && err.message ? err.message : 'Could not import that JSON file.'); }
+        finally { importInput.value = ''; }
+      });
+    }
+
     // Clear data
     document.getElementById('clearDataBtn').addEventListener('click', openConfirmModal);
     document.getElementById('confirmCancel').addEventListener('click', closeConfirmModal);
-    document.getElementById('confirmOk').addEventListener('click', () => {
+    document.getElementById('confirmOk').addEventListener('click', async () => {
       closeConfirmModal();
-      clearAllData();
+      await clearAllData();
     });
 
     // Wizard nav
@@ -1770,6 +2999,9 @@
     const btnLiveMobile = document.getElementById('btnLiveMobile');
     if (btnLiveDesktop) btnLiveDesktop.addEventListener('click', () => applyLivePreviewMode('desktop'));
     if (btnLiveMobile) btnLiveMobile.addEventListener('click', () => applyLivePreviewMode('mobile'));
+    const btnMotionToggle = document.getElementById('btnMotionToggle');
+    if (btnMotionToggle) btnMotionToggle.addEventListener('click', () => setMotionEnabled(!(state.meta.motion !== false)));
+    syncMotionToggle();
 
     const mobilePreviewFab = document.getElementById('mobilePreviewFab');
     if (mobilePreviewFab) mobilePreviewFab.addEventListener('click', openMobilePreview);
@@ -1844,19 +3076,93 @@
   }
 
   // --------------------------------------------------
+  // EXPORT / IMPORT / SAMPLE
+  // --------------------------------------------------
+  function downloadJson(filename, obj) {
+    const blob = new Blob([JSON.stringify(obj, null, 2)], { type: 'application/json' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url; a.download = filename;
+    document.body.appendChild(a); a.click(); a.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
+  }
+
+  function exportJson() {
+    const payload = { version: 2, exportedAt: new Date().toISOString(), data: state };
+    downloadJson((slugify(state.name) || 'portfolio') + '-data.json', payload);
+    showToastMessage('JSON exported.');
+  }
+
+  async function importJsonFile(file) {
+    const text = await file.text();
+    let parsed;
+    try { parsed = JSON.parse(text); } catch (e) { throw new Error('That file is not valid JSON.'); }
+    const data = parsed && typeof parsed === 'object' && parsed.data && typeof parsed.data === 'object' ? parsed.data : parsed;
+    state = mergeState(defaultData(), data);
+    currentStep = clampStep(state.meta.lastStep || 0);
+    storageReady = true;
+    await persistState();
+    renderStep();
+    updateWizardChrome();
+    updateResumeBanner();
+    refreshLivePreview();
+    showSaveState('saved');
+    showToastMessage('JSON imported. Review your details before downloading.');
+  }
+
+  function fillSampleData() {
+    state = mergeState(defaultData(), {
+      name: 'Alex Morgan',
+      handle: 'alexmorgan',
+      pronouns: 'they/them',
+      age: '24',
+      ageVisible: false,
+      position: 'Frontend Developer',
+      roles: ['Frontend Developer', 'UI Engineer'],
+      headline: 'I build clean, friendly web experiences.',
+      intro: 'I turn ideas into simple, responsive websites that feel good to use.',
+      about: 'I am a frontend developer who enjoys building thoughtful interfaces. I like clear structure, accessible design, and polishing the small details that make a product feel easy.',
+      location: 'Berlin, Germany',
+      available: true,
+      photo: '',
+      contact: { email: 'alex@example.com', phone: '+49 555 0100', address: 'Berlin, Germany', addressVisible: false },
+      socials: { linkedin: 'https://linkedin.com/in/alexmorgan', github: 'https://github.com/alexmorgan', instagram: '', telegram: '', website: 'https://alexmorgan.dev' },
+      skills: [{name:'HTML',level:90},{name:'CSS',level:90},{name:'JavaScript',level:85},{name:'Accessibility',level:80},{name:'Figma',level:70}],
+      experience: [{ id: uid(), role:'Frontend Developer', company:'Studio North', start:'2024', end:'Present', details:['Built responsive landing pages and portfolio sites.','Collaborated with designers to improve UI clarity.'] }],
+      education: [{ id: uid(), school:'Berlin Tech College', degree:'BSc Web Development', start:'2021', end:'2024', grade:'Distinction' }],
+      projects: [{ id: uid(), title:'Portfolio Maker', description:'A browser-based portfolio builder with live preview and export.', image:'', tags:['HTML','CSS','JavaScript'], category:'Web app', year:'2026', points:['Built form-to-template rendering.','Added one-click HTML download.'], demo:'https://example.com', code:'https://github.com/alexmorgan/portfolio-maker' }],
+      certifications: [{ id: uid(), title:'Responsive Web Design', issuer:'freeCodeCamp', year:'2024', description:'' }],
+      languages: [{ id: uid(), name:'English', level:'Native' }, { id: uid(), name:'German', level:'B2' }],
+      services: [{ id: uid(), title:'Portfolio websites', subtitle:'For students and freelancers', items:['One-page portfolio','Mobile responsive layout','Contact links'], price:'From EUR300' }],
+      stats: [{ id: uid(), value:'10+', label:'Projects' }, { id: uid(), value:'2', label:'Years learning' }],
+      clientsText: 'Startups, students, and small creative teams.',
+      logos: [],
+      meta: { skipped: {}, selectedTemplate: 'sunny', lastStep: 0, motion: true, motionToggled: false }
+    });
+    storageReady = true;
+    persistState().catch(()=>{});
+    renderStep(); updateWizardChrome(); updateResumeBanner(); refreshLivePreview(); showSaveState('saved');
+    showToastMessage('Sample data added. You can edit or clear it anytime.');
+  }
+
+  // --------------------------------------------------
   // INIT
   // --------------------------------------------------
-  function init() {
+  async function init() {
     bindGlobalEvents();
+    try { state = await loadState(); } catch (e) { state = defaultData(); }
+    currentStep = clampStep(state.meta.lastStep || 0);
+    storageReady = true;
+    persistState().catch(() => {}); // migrate legacy draft to IndexedDB
+
     updateResumeBanner();
     showSaveState('saved');
-
-    // If there's saved data, show resume banner (already done). Stay on home.
-    // Render wizard so it's ready when user navigates.
     renderStep();
     updateWizardChrome();
     applyLivePreviewMode('desktop');
     refreshLivePreview();
+    syncMotionToggle();
+    showScreen('home');
   }
 
   if (document.readyState === 'loading') {
