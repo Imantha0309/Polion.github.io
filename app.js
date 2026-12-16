@@ -3644,7 +3644,7 @@ function initHomePortfolioCarousel() {
 
     second.classList.add('is-second');
     second.style.zIndex = '20';
-    second.style.transform = 'translateX(44px) translateY(28px) scale(0.95) rotate(2deg)';
+    second.style.transform = 'translateX(28px) translateY(18px) scale(0.94) rotate(2deg)';
     second.style.opacity = '0.86';
     second.style.filter = 'saturate(0.74) brightness(0.98)';
     second.setAttribute('aria-hidden', 'false');
@@ -3652,7 +3652,7 @@ function initHomePortfolioCarousel() {
 
     third.classList.add('is-third');
     third.style.zIndex = '10';
-    third.style.transform = 'translateX(88px) translateY(56px) scale(0.91) rotate(-2deg)';
+    third.style.transform = 'translateX(52px) translateY(36px) scale(0.88) rotate(-2deg)';
     third.style.opacity = '0.68';
     third.style.filter = 'saturate(0.55) brightness(0.96)';
     third.setAttribute('aria-hidden', 'false');
