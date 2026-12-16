@@ -2972,6 +2972,24 @@
     // Clear data
     document.getElementById('clearDataBtn').addEventListener('click', openConfirmModal);
     document.getElementById('confirmCancel').addEventListener('click', closeConfirmModal);
+
+    // Theme toggle
+    const themeToggleBtn = document.getElementById('themeToggleBtn');
+    if (themeToggleBtn) {
+      themeToggleBtn.addEventListener('click', () => {
+        const html = document.documentElement;
+        const isDark = html.hasAttribute('data-theme');
+        const newTheme = isDark ? 'light' : 'dark';
+        setTheme(newTheme);
+        // re-run the icon swap
+        const icons = themeToggleBtn.querySelectorAll('svg');
+        icons.forEach(icon => icon.style.display = 'none');
+        const sun = themeToggleBtn.querySelector('.icon-sun');
+        const moon = themeToggleBtn.querySelector('.icon-moon');
+        if (sun) sun.style.display = newTheme === 'light' ? 'block' : 'none';
+        if (moon) moon.style.display = newTheme === 'dark' ? 'block' : 'none';
+      });
+    }
     document.getElementById('confirmOk').addEventListener('click', async () => {
       closeConfirmModal();
       await clearAllData();
@@ -3146,10 +3164,60 @@
   }
 
   // --------------------------------------------------
+  // THEME TOGGLE
+  // --------------------------------------------------
+  function setTheme(theme) {
+    const html = document.documentElement;
+    if (theme === 'dark') {
+      html.setAttribute('data-theme', 'dark');
+      localStorage.setItem('portfolioMakerTheme', 'dark');
+    } else {
+      html.removeAttribute('data-theme');
+      localStorage.setItem('portfolioMakerTheme', 'light');
+    }
+    // update button ARIA
+    const themeBtn = document.getElementById('themeToggleBtn');
+    if (themeBtn) {
+      themeBtn.setAttribute('data-theme', theme);
+      const isDark = theme === 'dark';
+      themeBtn.setAttribute('aria-pressed', String(isDark));
+    }
+  }
+
+  function loadPersistedTheme() {
+    let theme = 'light'; // default
+    try {
+      const saved = localStorage.getItem('portfolioMakerTheme');
+      if (saved === 'dark') theme = 'dark';
+    } catch (e) {}
+    return theme;
+  }
+
+  // Apply theme before bindGlobalEvents so focus rings use the right vars
+  const persistedTheme = loadPersistedTheme();
+  setTheme(persistedTheme);
+
+  // Also sync the moon/sun icons on load
+  (() => {
+    const html = document.documentElement;
+    const isDark = html.hasAttribute('data-theme');
+    const themeBtn = document.getElementById('themeToggleBtn');
+    if (themeBtn) {
+      themeBtn.setAttribute('data-theme', isDark ? 'dark' : 'light');
+      const icons = themeBtn.querySelectorAll('svg');
+      icons.forEach(icon => icon.style.display = isDark ? 'none' : 'block');
+      // show moon, hide sun when dark; opposite when light
+      const sun = themeBtn.querySelector('.icon-sun');
+      const moon = themeBtn.querySelector('.icon-moon');
+      if (sun) sun.style.display = isDark ? 'none' : 'block';
+      if (moon) moon.style.display = isDark ? 'block' : 'none';
+    }
+  })();
+
+  // --------------------------------------------------
   // INIT
   // --------------------------------------------------
   async function init() {
-    bindGlobalEvents();
     try { state = await loadState(); } catch (e) { state = defaultData(); }
     currentStep = clampStep(state.meta.lastStep || 0);
     storageReady = true;
