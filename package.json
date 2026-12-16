@@ -1,0 +1,8 @@
+{
+  "name": "polion",
+  "private": true,
+  "scripts": {
+    "dev": "python -m http.server 3000",
+    "start": "python -m http.server 3000"
+  }
+}
