@@ -103,29 +103,9 @@
           </div>
 
           <div class="home-right">
-            <div class="preview-mockup">
-              <div class="mockup-header">
-                <p class="mockup-header-text">Your portfolio, ready</p>
-                <h2 class="mockup-header-title">Alexandra Chen</h2>
-              </div>
-              <div class="mockup-hero" id="mockupHero"></div>
-              <div class="mockup-profile">
-                <div class="mockup-profile-img">
-                  <svg width="32" height="32" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="10"/><polyline points="12 6 12 12 18 18"/></svg>
-                </div>
-                <div>
-                  <div class="mockup-profile-name">Alexandra Chen</div>
-                  <div class="mockup-profile-title">Product Designer</div>
-                </div>
-              </div>
-              <div class="mockup-stats">
-                <div class="mockup-stat"><div class="mockup-stat-value">12</div><div class="mockup-stat-label">Projects</div></div>
-                <div class="mockup-stat"><div class="mockup-stat-value">3</div><div class="mockup-stat-label">Years</div></div>
-              </div>
-              <div class="mockup-projects" id="mockupProjects">
-                <div class="mockup-project"></div>
-                <div class="mockup-project"></div>
-                <div class="mockup-project"></div>
+            <div class="home-preview-scene">
+              <div class="home-preview-stack" id="homePreviewStack" aria-label="Portfolio preview stack">
+                <!-- Cards rendered by JS -->
               </div>
             </div>
           </div>
@@ -237,6 +217,12 @@
               </div>
             </div>
             <div class="preview-panel-body" id="livePreviewBody">
+              <!-- 3D Stacked Portfolio Preview Carousel -->
+              <div class="preview-stack" id="previewStack" aria-label="Portfolio preview stack">
+                <!-- Cards rendered by JS -->
+              </div>
+
+              <!-- Fallback iframe preview -->
               <div class="preview-frame-wrap preview-desktop" id="livePreviewFrameWrap">
                 <iframe class="preview-iframe live-preview-iframe" id="livePreviewIframe" title="Live portfolio preview" sandbox="allow-scripts"></iframe>
               </div>

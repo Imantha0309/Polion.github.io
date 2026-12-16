@@ -3241,4 +3241,510 @@
 
 })();
 
+function initPreviewStack() {
+  'use strict';
 
+  var stack = document.getElementById('previewStack');
+  if (!stack || stack.dataset.ready === 'true') return;
+  stack.dataset.ready = 'true';
+
+  var reduceMotionQuery = window.matchMedia ? window.matchMedia('(prefers-reduced-motion: reduce)') : null;
+  var prefersReduced = function () { return !!(reduceMotionQuery && reduceMotionQuery.matches); };
+
+  var cardsData = [
+    {
+      name: 'Alex Morgan',
+      role: 'Frontend Developer',
+      accent: '#6D5EF6',
+      accentSoft: 'rgba(109,94,246,0.12)',
+      location: 'Berlin, Germany',
+      projects: ['Portfolio site', 'Landing page', 'Dashboard UI'],
+      stats: [['8+', 'Projects'], ['2 yrs', 'Experience']]
+    },
+    {
+      name: 'Riley Chen',
+      role: 'Product Designer',
+      accent: '#D5B0B0',
+      accentSoft: 'rgba(213,176,176,0.20)',
+      location: 'Singapore',
+      projects: ['Brand system', 'Mobile app', 'Case study'],
+      stats: [['15', 'Projects'], ['4 yrs', 'Experience']]
+    },
+    {
+      name: 'Jordan Lee',
+      role: 'Creative Developer',
+      accent: '#15966B',
+      accentSoft: 'rgba(21,150,107,0.12)',
+      location: 'Toronto, Canada',
+      projects: ['Agency site', '3D showcase', 'E-commerce'],
+      stats: [['23', 'Projects'], ['5 yrs', 'Experience']]
+    }
+  ];
+
+  function makeSvgPlaceholder(label, accent, bg) {
+    var safeLabel = String(label).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;');
+    var svg = '<svg xmlns="http://www.w3.org/2000/svg" width="800" height="450" viewBox="0 0 800 450">'
+      + '<defs><linearGradient id="g" x1="0" y1="0" x2="1" y2="1"><stop offset="0%" stop-color="'+bg+'"/><stop offset="100%" stop-color="#FFFFFF"/></linearGradient></defs>'
+      + '<rect width="800" height="450" fill="url(#g)"/>'
+      + '<circle cx="650" cy="110" r="120" fill="'+accent+'" fill-opacity="0.10"/>'
+      + '<circle cx="120" cy="360" r="140" fill="'+accent+'" fill-opacity="0.08"/>'
+      + '<rect x="70" y="70" rx="18" ry="18" width="260" height="150" fill="#FFFFFF" fill-opacity="0.72" stroke="'+accent+'" stroke-opacity="0.25"/>'
+      + '<rect x="360" y="95" rx="10" ry="10" width="320" height="22" fill="'+accent+'" fill-opacity="0.25"/>'
+      + '<rect x="360" y="135" rx="10" ry="10" width="240" height="14" fill="#1A1D46" fill-opacity="0.12"/>'
+      + '<rect x="360" y="165" rx="10" ry="10" width="280" height="14" fill="#1A1D46" fill-opacity="0.10"/>'
+      + '<rect x="360" y="210" rx="18" ry="18" width="120" height="36" fill="'+accent+'" fill-opacity="0.18" stroke="'+accent+'" stroke-opacity="0.25"/>'
+      + '<text x="400" y="340" font-family="Arial, Helvetica, sans-serif" font-size="28" fill="#777586">'+safeLabel+'</text>'
+      + '</svg>';
+    return 'data:image/svg+xml;charset=UTF-8,' + encodeURIComponent(svg);
+  }
+
+  function makeAvatar(accent) {
+    var svg = '<svg xmlns="http://www.w3.org/2000/svg" width="120" height="120" viewBox="0 0 120 120">'
+      + '<defs><linearGradient id="ag" x1="0" y1="0" x2="1" y2="1"><stop offset="0%" stop-color="'+accent+'" stop-opacity="0.25"/><stop offset="100%" stop-color="#FFFFFF"/></linearGradient></defs>'
+      + '<rect width="120" height="120" rx="60" fill="url(#ag)"/>'
+      + '<circle cx="60" cy="48" r="18" fill="'+accent+'" fill-opacity="0.35"/>'
+      + '<ellipse cx="60" cy="98" rx="30" ry="22" fill="'+accent+'" fill-opacity="0.22"/>'
+      + '<circle cx="60" cy="60" r="58" fill="none" stroke="'+accent+'" stroke-opacity="0.25" stroke-width="2"/>'
+      + '</svg>';
+    return 'data:image/svg+xml;charset=UTF-8,' + encodeURIComponent(svg);
+  }
+
+  function makeThumb(label, accent, bg) {
+    var safe = String(label).replace(/&/g,'&amp;').replace(/</g,'&lt;');
+    var svg = '<svg xmlns="http://www.w3.org/2000/svg" width="400" height="300" viewBox="0 0 400 300">'
+      + '<rect width="400" height="300" rx="24" fill="'+bg+'"/>'
+      + '<rect x="28" y="28" width="344" height="170" rx="16" fill="#FFFFFF" fill-opacity="0.72" stroke="'+accent+'" stroke-opacity="0.18"/>'
+      + '<rect x="52" y="58" width="120" height="10" rx="5" fill="'+accent+'" fill-opacity="0.30"/>'
+      + '<rect x="52" y="82" width="180" height="8" rx="4" fill="#1A1D46" fill-opacity="0.10"/>'
+      + '<rect x="52" y="102" width="150" height="8" rx="4" fill="#1A1D46" fill-opacity="0.08"/>'
+      + '<circle cx="310" cy="112" r="34" fill="'+accent+'" fill-opacity="0.12"/>'
+      + '<text x="28" y="255" font-family="Arial, Helvetica, sans-serif" font-size="22" fill="#3B3B5E">'+safe+'</text>'
+      + '</svg>';
+    return 'data:image/svg+xml;charset=UTF-8,' + encodeURIComponent(svg);
+  }
+
+  function buildCard(data, index) {
+    var card = document.createElement('article');
+    card.className = 'preview-card';
+    card.setAttribute('role', 'button');
+    card.setAttribute('tabindex', '0');
+    card.setAttribute('aria-label', data.name + ' portfolio preview. Click to bring to front.');
+    card.dataset.index = String(index);
+
+    var cover = makeSvgPlaceholder('Portfolio cover image', data.accent, data.accentSoft);
+    var avatar = makeAvatar(data.accent);
+    var t1 = makeThumb(data.projects[0], data.accent, data.accentSoft);
+    var t2 = makeThumb(data.projects[1], data.accent, '#F4F0EB');
+    var t3 = makeThumb(data.projects[2], data.accent, '#F0EEFF');
+
+    card.innerHTML = ''
+      + '<div class="pc-browser">'
+      +   '<span class="pc-dot"></span><span class="pc-dot"></span><span class="pc-dot"></span>'
+      +   '<span class="pc-url">polion.app/' + data.name.toLowerCase().replace(/[^a-z0-9]+/g,'-') + '</span>'
+      + '</div>'
+      + '<div class="pc-cover" style="background-image:url(\'' + cover + '\');">'
+      +   '<div class="pc-cover-overlay"></div>'
+      +   '<div class="pc-cover-content">'
+      +     '<p class="pc-kicker">PORTFOLIO</p>'
+      +     '<h3 class="pc-name">' + data.name + '</h3>'
+      +     '<p class="pc-role">' + data.role + '</p>'
+      +   '</div>'
+      + '</div>'
+      + '<div class="pc-body">'
+      +   '<div class="pc-profile">'
+      +     '<div class="pc-avatar" style="background-image:url(\'' + avatar + '\');"></div>'
+      +     '<div class="pc-profile-meta">'
+      +       '<p class="pc-profile-name">' + data.name + '</p>'
+      +       '<p class="pc-profile-loc">' + data.location + '</p>'
+      +     '</div>'
+      +     '<div class="pc-stats">'
+      +       '<div class="pc-stat"><span class="pc-stat-v">' + data.stats[0][0] + '</span><span class="pc-stat-l">' + data.stats[0][1] + '</span></div>'
+      +       '<div class="pc-stat"><span class="pc-stat-v">' + data.stats[1][0] + '</span><span class="pc-stat-l">' + data.stats[1][1] + '</span></div>'
+      +     '</div>'
+      +   '</div>'
+      +   '<div class="pc-projects">'
+      +     '<div class="pc-project"><div class="pc-thumb" style="background-image:url(\'' + t1 + '\');"></div><span>' + data.projects[0] + '</span></div>'
+      +     '<div class="pc-project"><div class="pc-thumb" style="background-image:url(\'' + t2 + '\');"></div><span>' + data.projects[1] + '</span></div>'
+      +     '<div class="pc-project"><div class="pc-thumb" style="background-image:url(\'' + t3 + '\');"></div><span>' + data.projects[2] + '</span></div>'
+      +   '</div>'
+      + '</div>';
+
+    return card;
+  }
+
+  var order = [0, 1, 2]; // indices into cards array; order[0] is front
+  var cards = cardsData.map(buildCard);
+  cards.forEach(function (c) { stack.appendChild(c); });
+
+  // position styles for 3 slots
+  function applyPositions() {
+    cards.forEach(function (card, i) {
+      card.classList.remove('is-front', 'is-second', 'is-third');
+      card.style.zIndex = '';
+      card.style.transform = '';
+      card.style.opacity = '';
+      card.style.filter = '';
+      card.setAttribute('aria-hidden', 'true');
+      card.tabIndex = -1;
+    });
+
+    var front = cards[order[0]];
+    var second = cards[order[1]];
+    var third = cards[order[2]];
+
+    front.classList.add('is-front');
+    front.style.zIndex = '30';
+    front.style.transform = 'translateX(0px) translateY(0px) scale(1) rotate(0deg)';
+    front.style.opacity = '1';
+    front.style.filter = 'none';
+    front.setAttribute('aria-hidden', 'false');
+    front.tabIndex = 0;
+
+    second.classList.add('is-second');
+    second.style.zIndex = '20';
+    second.style.transform = 'translateX(46px) translateY(26px) scale(0.955) rotate(2.2deg)';
+    second.style.opacity = '0.86';
+    second.style.filter = 'saturate(0.72) brightness(0.98)';
+    second.setAttribute('aria-hidden', 'false');
+    second.tabIndex = 0;
+
+    third.classList.add('is-third');
+    third.style.zIndex = '10';
+    third.style.transform = 'translateX(92px) translateY(52px) scale(0.91) rotate(-2.2deg)';
+    third.style.opacity = '0.68';
+    third.style.filter = 'saturate(0.55) brightness(0.96)';
+    third.setAttribute('aria-hidden', 'false');
+    third.tabIndex = 0;
+  }
+
+  var timer = null;
+  var paused = false;
+  var intervalMs = 3000;
+
+  function clearTimer() {
+    if (timer) { window.clearInterval(timer); timer = null; }
+  }
+
+  function startTimer() {
+    clearTimer();
+    if (prefersReduced() || paused) return;
+    timer = window.setInterval(function () {
+      rotateForward();
+    }, intervalMs);
+  }
+
+  function rotateForward() {
+    // front -> back, second -> front, third -> second
+    order.push(order.shift());
+    applyPositions();
+  }
+
+  function bringToFront(cardIndex) {
+    var pos = order.indexOf(cardIndex);
+    if (pos <= 0) return;
+    // rotate until this card is front, preserving relative order
+    while (order[0] !== cardIndex) {
+      order.push(order.shift());
+    }
+    applyPositions();
+    startTimer(); // reset timer
+  }
+
+  // Click/keyboard handlers
+  cards.forEach(function (card, i) {
+    card.addEventListener('click', function (e) {
+      var pos = order.indexOf(i);
+      if (pos === 0) return; // front card: no-op
+      e.preventDefault();
+      bringToFront(i);
+    });
+    card.addEventListener('keydown', function (e) {
+      if (e.key === 'Enter' || e.key === ' ') {
+        var pos = order.indexOf(i);
+        if (pos === 0) return;
+        e.preventDefault();
+        bringToFront(i);
+      }
+    });
+  });
+
+  // Pause on hover
+  stack.addEventListener('mouseenter', function () {
+    paused = true;
+    clearTimer();
+  });
+  stack.addEventListener('mouseleave', function () {
+    paused = false;
+    startTimer();
+  });
+  // Focus within pause for accessibility
+  stack.addEventListener('focusin', function () { paused = true; clearTimer(); });
+  stack.addEventListener('focusout', function (e) {
+    if (!stack.contains(e.relatedTarget)) { paused = false; startTimer(); }
+  });
+
+  // Reduced motion changes
+  function handleMotionChange() {
+    if (prefersReduced()) { clearTimer(); }
+    else { startTimer(); }
+  }
+  if (reduceMotionQuery) {
+    if (reduceMotionQuery.addEventListener) reduceMotionQuery.addEventListener('change', handleMotionChange);
+    else if (reduceMotionQuery.addListener) reduceMotionQuery.addListener(handleMotionChange);
+  }
+
+  // Visibility pause (avoid stacking rotations when tab hidden)
+  document.addEventListener('visibilitychange', function () {
+    if (document.hidden) { clearTimer(); }
+    else { startTimer(); }
+  });
+
+  applyPositions();
+  // start after a small delay so initial paint is stable
+  if (!prefersReduced()) {
+    startTimer();
+  }
+
+  // expose for debugging/verification
+  window.__polionPreviewStack = {
+    getOrder: function () { return order.slice(); },
+    rotate: function () { rotateForward(); startTimer(); },
+    bringToFront: bringToFront,
+    cards: cards
+  };
+}
+
+/* Homepage Portfolio Carousel */
+function initHomePortfolioCarousel() {
+  'use strict';
+  var scene = document.querySelector('.home-preview-scene');
+  var stack = document.getElementById('homePreviewStack');
+  if (!scene || !stack) return;
+
+  var cardsData = [
+    {
+      name: 'Alex Morgan',
+      role: 'Frontend Developer',
+      accent: '#6D5EF6',
+      location: 'Berlin, Germany',
+      projects: ['Portfolio site', 'Landing page', 'Dashboard UI'],
+      stats: [['8+', 'Projects'], ['2 yrs', 'Experience']]
+    },
+    {
+      name: 'Riley Chen',
+      role: 'Product Designer',
+      accent: '#D5B0B0',
+      location: 'Singapore',
+      projects: ['Brand system', 'Mobile app', 'Case study'],
+      stats: [['15', 'Projects'], ['4 yrs', 'Experience']]
+    },
+    {
+      name: 'Jordan Lee',
+      role: 'Creative Developer',
+      accent: '#15966B',
+      location: 'Toronto, Canada',
+      projects: ['Agency site', '3D showcase', 'E-commerce'],
+      stats: [['23', 'Projects'], ['5 yrs', 'Experience']]
+    }
+  ];
+
+  var reduceMedia = window.matchMedia('(prefers-reduced-motion: reduce)');
+  var isReduced = function() { return reduceMedia.matches; };
+
+  // Generate SVG data URL placeholders
+  function makeSvgW(width, height, bg, fg, label) {
+    label = String(label).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;');
+    return 'data:image/svg+xml;charset=UTF-8,' + encodeURIComponent(
+      '<svg xmlns="http://www.w3.org/2000/svg" width="' + width + '" height="' + height + '" viewBox="0 0 ' + width + ' ' + height + '"><rect width="' + width + '" height="' + height + '" fill="' + bg + '"/><circle cx=' + (width*0.81) + ' cy=' + (height*0.24) + ' r=' + (width*0.15) + ' fill="' + fg + '" fill-opacity="0.10"/><circle cx=' + (width*0.15) + ' cy=' + (height*0.9) + ' r=' + (width*0.175) + ' fill="' + fg + '" fill-opacity="0.08"/><rect x=' + (width*0.0875) + ' y=' + (height*0.156) + ' width=' + (width*0.325) + ' height=' + (height*0.333) + ' fill="#FFFFFF" fill-opacity="0.72" stroke="' + fg + '" stroke-opacity="0.25"/><rect x=' + (width*0.45) + ' y=' + (height*0.21) + ' width=' + (width*0.3) + ' height=' + (height*0.088) + ' fill="' + fg + '" fill-opacity="0.25"/><rect x=' + (width*0.45) + ' y=' + (height*0.27) + ' width=' + (width*0.24) + ' height=' + (height*0.088) + ' fill="' + fg + '" fill-opacity="0.10"/><rect x=' + (width*0.45) + ' y=' + (height*0.33) + ' width=' + (width*0.12) + ' height=' + (height*0.05) + ' fill="' + fg + '" fill-opacity="0.18" stroke="' + fg + '" stroke-opacity="0.25"/><text x=' + (width/2) + ' y=' + (height*0.82) + ' font-family="Arial, Helvetica, sans-serif" font-size=' + (width*0.035) + ' fill="#777586">' + label + '</text></svg>'
+    );
+  }
+
+  function makeAvatar(accent) {
+    return makeSvgW(120, 120, '#FFFFFF', accent, '');
+  }
+
+  function makeThumb(label, accent, bg) {
+    var safe = String(label).replace(/&/g,'&amp;').replace(/</g,'&lt;');
+    return makeSvgW(400, 300, bg, accent, safe);
+  }
+
+  function buildCard(data, i) {
+    var card = document.createElement('article');
+    card.className = 'home-preview-card';
+    card.setAttribute('role', 'button');
+    card.setAttribute('tabindex', '0');
+    card.setAttribute('aria-label', data.name + ' portfolio preview. Click to bring to front.');
+    card.dataset.index = i;
+
+    card.innerHTML = '\
+      <div class="pc-browser">\
+        <span class="pc-dot"></span><span class="pc-dot"></span><span class="pc-dot"></span>\
+        <span class="pc-url">polion.app/' + data.name.toLowerCase().replace(/[^a-z0-9]+/g,'-') + '</span>\
+      </div>\
+      <div class="pc-cover" style="background-image:url(' + makeThumb(data.projects[0], data.accent, '#F4F0EB') + ');">\
+        <div class="pc-cover-overlay"></div>\
+        <div class="pc-cover-content">\
+          <p class="pc-kicker">PORTFOLIO</p>\
+          <h3 class="pc-name">' + data.name + '</h3>\
+          <p class="pc-role">' + data.role + '</p>\
+        </div>\
+      </div>\
+      <div class="pc-body">\
+        <div class="pc-profile">\
+          <div class="pc-avatar" style="background-image:url(' + makeAvatar(data.accent) + ');"></div>\
+          <div class="pc-profile-meta">\
+            <p class="pc-profile-name">' + data.name + '</p>\
+            <p class="pc-profile-loc">' + data.location + '</p>\
+          </div>\
+          <div class="pc-stats">\
+            <div class="pc-stat"><span class="pc-stat-v">' + data.stats[0][0] + '</span><span class="pc-stat-l">' + data.stats[0][1] + '</span></div>\
+            <div class="pc-stat"><span class="pc-stat-v">' + data.stats[1][0] + '</span><span class="pc-stat-l">' + data.stats[1][1] + '</span></div>\
+          </div>\
+        </div>\
+        <div class="pc-projects">\
+          <div class="pc-project"><div class="pc-thumb" style="background-image:url(' + makeThumb(data.projects[1], data.accent, '#F4F0EB') + '"></div><span>' + data.projects[1] + '</span></div>\
+          <div class="pc-project"><div class="pc-thumb" style="background-image:url(' + makeThumb(data.projects[2], data.accent, '#F0EEFF') + '"></div><span>' + data.projects[2] + '</span></div>\
+          <div class="pc-project"><div class="pc-thumb" style="background-image:url(' + makeThumb(data.projects[0], data.accent, '#F4F0EB') + '"></div><span>' + data.projects[0] + '</span></div>\
+        </div>\
+      </div>';
+
+    return card;
+  }
+
+  var order = [0, 1, 2];
+  var cards = cardsData.map(buildCard);
+  stack.innerHTML = '';
+  cards.forEach(function(c) { stack.appendChild(c); });
+
+  var scene = document.querySelector('.home-preview-scene');
+  var stackEl = document.getElementById('homePreviewStack');
+
+  function applyPositions() {
+    cards.forEach(function(card, i) {
+      card.classList.remove('is-front', 'is-second', 'is-third');
+      card.style.zIndex = '';
+      card.style.transform = '';
+      card.style.opacity = '';
+      card.style.filter = '';
+      card.setAttribute('aria-hidden', 'true');
+      card.tabIndex = -1;
+    });
+
+    var front = cards[order[0]];
+    var second = cards[order[1]];
+    var third = cards[order[2]];
+
+    front.classList.add('is-front');
+    front.style.zIndex = '30';
+    front.style.transform = 'translateX(0px) translateY(0px) scale(1) rotate(0deg)';
+    front.style.opacity = '1';
+    front.style.filter = 'none';
+    front.setAttribute('aria-hidden', 'false');
+    front.tabIndex = 0;
+
+    second.classList.add('is-second');
+    second.style.zIndex = '20';
+    second.style.transform = 'translateX(44px) translateY(28px) scale(0.95) rotate(2deg)';
+    second.style.opacity = '0.86';
+    second.style.filter = 'saturate(0.74) brightness(0.98)';
+    second.setAttribute('aria-hidden', 'false');
+    second.tabIndex = 0;
+
+    third.classList.add('is-third');
+    third.style.zIndex = '10';
+    third.style.transform = 'translateX(88px) translateY(56px) scale(0.91) rotate(-2deg)';
+    third.style.opacity = '0.68';
+    third.style.filter = 'saturate(0.55) brightness(0.96)';
+    third.setAttribute('aria-hidden', 'false');
+    third.tabIndex = 0;
+  }
+
+  var timer = null;
+  var paused = false;
+  var intervalMs = 3000;
+
+  function clearTimer() {
+    if (timer) { window.clearInterval(timer); timer = null; }
+  }
+
+  function startTimer() {
+    clearTimer();
+    if (isReduced() || paused) return;
+    timer = window.setInterval(function() {
+      rotateForward();
+    }, intervalMs);
+  }
+
+  function rotateForward() {
+    order.push(order.shift());
+    applyPositions();
+  }
+
+  function bringToFront(idx) {
+    var pos = order.indexOf(idx);
+    if (pos <= 0) return;
+    while (order[0] !== idx) {
+      order.push(order.shift());
+    }
+    applyPositions();
+    startTimer();
+  }
+
+  // click/keyboard handlers
+  cards.forEach(function(card, i) {
+    card.addEventListener('click', function(e) {
+      var pos = order.indexOf(i);
+      if (pos === 0) return;
+      e.preventDefault();
+      bringToFront(i);
+    });
+    card.addEventListener('keydown', function(e) {
+      if (e.key === 'Enter' || e.key === ' ') {
+        var pos = order.indexOf(i);
+        if (pos === 0) return;
+        e.preventDefault();
+        bringToFront(i);
+      }
+    });
+  });
+
+  // hover pause / resume
+  stack.addEventListener('mouseenter', function() { paused = true; clearTimer(); });
+  stack.addEventListener('mouseleave', function() { paused = false; startTimer(); });
+  stack.addEventListener('focusin', function() { paused = true; clearTimer(); });
+  stack.addEventListener('focusout', function(e) {
+    if (!stack.contains(e.relatedTarget)) { paused = false; startTimer(); }
+  });
+
+  // reduced motion
+  function onMotionChange() {
+    if (isReduced()) { clearTimer(); }
+    else { startTimer(); }
+  }
+  if (reduceMedia.addEventListener) reduceMedia.addEventListener('change', onMotionChange);
+  else if (reduceMedia.addListener) reduceMedia.addListener(onMotionChange);
+
+  // visibility change
+  document.addEventListener('visibilitychange', function() {
+    if (document.hidden) { clearTimer(); }
+    else { startTimer(); }
+  });
+
+  applyPositions();
+  if (!isReduced()) { startTimer(); }
+
+  // expose for verification
+  window.__homePreviewStack = {
+    getOrder: function() { return order.slice(); },
+    rotate: function() { rotateForward(); startTimer(); },
+    bringToFront: bringToFront,
+    cards: cards
+  };
+}
+
+// run after DOM is ready
+if (document.readyState === 'loading') {
+  document.addEventListener('DOMContentLoaded', initHomePortfolioCarousel);
+} else {
+  initHomePortfolioCarousel();
+}
