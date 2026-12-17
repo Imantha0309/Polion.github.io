@@ -2274,7 +2274,7 @@
   function getTemplates() {
     const reg = window.PortfolioTemplates || {};
     // Fixed order for display. Only show the intended portfolio templates.
-    const order = ['sunny', 'editorial', 'playful', 'blossom', 'neon'];
+    const order = ['sunny', 'editorial', 'playful', 'blossom', 'neon', 'minimal', 'creative', 'dark-developer', 'terminal', 'aurora', 'paper', 'magazine'];
     const list = [];
     order.forEach(id => { if (reg[id]) list.push({ id, ...reg[id] }); });
     return list;

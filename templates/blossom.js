@@ -1,619 +1,335 @@
 /* ===========================================
-   Portfolio Maker - Blossom Template
-   Plain JavaScript, no dependencies.
+   Template: Blossom
+   A soft pink and purple portfolio with light cards.
+   Exposes: window.PortfolioTemplates.blossom
    =========================================== */
-(window.PortfolioTemplates = window.PortfolioTemplates || {}).blossom = {
-  render: function render(data, options) {
-    const d = data || {};
-    const esc = (value) => String(value ?? '')
+(function () {
+  'use strict';
+
+  window.PortfolioTemplates = window.PortfolioTemplates || {};
+
+  function esc(value) {
+    return String(value ?? '')
       .replace(/&/g, '&amp;')
       .replace(/</g, '&lt;')
       .replace(/>/g, '&gt;')
       .replace(/"/g, '&quot;')
       .replace(/'/g, '&#39;');
-    const has = (v) => String(v ?? '').trim().length > 0;
-    const safeHref = (url) => {
-      const raw = String(url || '').trim();
-      if (/^(https?:\/\/|mailto:|tel:)/i.test(raw)) return raw;
-      return '';
-    };
-    const safeDataUrl = (value, allowedTypes) => {
-      const raw = String(value || '').trim();
-      if (!/^data:/i.test(raw)) return '';
-      const match = raw.match(/^data:([^;,]+)(?:;[^,]*)?,/i);
-      if (!match) return '';
-      const type = match[1].toLowerCase();
-      const allowed = Array.isArray(allowedTypes) ? allowedTypes.map(t => String(t).toLowerCase()) : [];
-      return allowed.includes(type) ? raw : '';
-    };
-    const IMAGE_TYPES = ['image/jpeg', 'image/png', 'image/webp'];
-    const CV_TYPES = ['application/pdf', 'application/vnd.openxmlformats-officedocument.wordprocessingml.document'];
-
-    // Build data values
-    let name = '';
-    let position = '';
-    let headline = '';
-    let intro = '';
-    let about = '';
-    let availability = '';
-    let photo = '';
-    let cvHref = '';
-    let cvName = 'cv';
-    let email = '';
-    let phone = '';
-    let website = '';
-    let socials = [];
-    let skills = [];
-    let skillNames = [];
-    let education = [];
-    let certificates = [];
-    let projects = [];
-    let stats = [];
-    let logos = [];
-    let clientsText = '';
-    let heroButtons = [];
-
-    // name / position / headline
-    name = d.name && typeof d.name === 'string' ? d.name.trim() : (d.handle || '');
-    position = d.position && typeof d.position === 'string' ? d.position.trim() : '';
-    headline = d.headline && typeof d.headline === 'string' ? d.headline.trim() : position;
-
-    // intro / about
-    intro = d.intro && typeof d.intro === 'string' ? d.intro.trim() : '';
-    about = d.about && typeof d.about === 'string' ? d.about.trim() : '';
-
-    // availability
-    availability = d.availability && typeof d.availability === 'string' ? d.availability.trim() : '';
-    const showAvailable = availability ? true : !!d.available;
-
-    // photo
-    photo = d.photo && typeof d.photo === 'string' ? d.photo : '';
-
-    // CV
-    let cvData = '';
-    let cvDataObj = null;
-    if (d.cv && typeof d.cv === 'object') {
-      cvDataObj = d.cv;
-    } else if (d.cvFile && typeof d.cvFile === 'object') {
-      cvDataObj = d.cvFile;
-    } else if (d.cvObject && typeof d.cvObject === 'object') {
-      cvDataObj = d.cvObject;
-    }
-    if (cvDataObj) {
-      cvData = cvDataObj.data || '';
-      cvName = cvDataObj.name || 'cv';
-      if (cvData && cvDataObj.included) {
-        // check if cvData is a data URL with allowed PDF/DOCX type
-        const isPdfDataUrl = cvData.startsWith('data:') && cvData.match(/data:.*\/(pdf|vnd\.openxmlformats-officedocument\.word-processing\-ml\.document)/i);
-        const isDocxDataUrl = cvData.startsWith('data:') && cvData.match(/data:.*\/(docx)/i);
-        if ((isPdfDataUrl || isDocxDataUrl)) {
-          cvHref = cvData;
-        }
-      }
-    }
-    // also check cv string fallback
-    if (!cvHref && d.cv && typeof d.cv === 'string') {
-      if (d.cv.startsWith('data:')) {
-        cvHref = d.cv;
-      }
-    }
-
-    // socials
-    let socialsObj = null;
-    if (d.socials && typeof d.socials === 'object' && !Array.isArray(d.socials)) {
-      socialsObj = d.socials;
-    }
-    let socialsRaw = [];
-    if (d.socialsList && Array.isArray(d.socialsList)) {
-      socialsRaw = d.socialsList;
-    } else if (d.socialLinks && Array.isArray(d.socialLinks)) {
-      socialsRaw = d.socialLinks;
-    } else if (socialsObj) {
-      socialsRaw = [ { label: 'LinkedIn', url: socialsObj.linkedin || '' },
-                     { label: 'GitHub', url: socialsObj.github || '' },
-                     { label: 'Instagram', url: socialsObj.instagram || '' },
-                     { label: 'Telegram', url: socialsObj.telegram || '' },
-                     { label: 'Website', url: socialsObj.website || '' } ];
-    }
-    // filter socials
-    socials = [];
-    for (let i = 0; i < socialsRaw.length; i++) {
-      const s = socialsRaw[i];
-      if (!s) continue;
-      const label = (s.label && typeof s.label === 'string') ? s.label.trim() : '';
-      const url = (s.url && typeof s.url === 'string') ? s.url.trim() : '';
-      if (!label && !url) continue;
-      if (/^(https?:\/\/|mailto:|tel:)/i.test(url) || url) {
-        socials.push({ label: label || '', url: url || '' });
-      }
-    }
-
-    // skills
-    let rawSkills = [];
-    if (d.skills && Array.isArray(d.skills)) {
-      rawSkills = d.skills;
-    } else if (d.skillNames && Array.isArray(d.skillNames)) {
-      rawSkills = d.skillNames;
-    } else if (d.skillsList && Array.isArray(d.skillsList)) {
-      rawSkills = d.skillsList;
-    }
-    skills = [];
-    skillNames = [];
-    for (let i = 0; i < rawSkills.length; i++) {
-      const s = rawSkills[i];
-      let name = '';
-      let level = null;
-      if (s && typeof s === 'object') {
-        name = (s.name && typeof s.name === 'string') ? s.name.trim() : '';
-        level = (s.level != null) ? (Number(s.level) || null) : null;
-      } else if (typeof s === 'string') {
-        name = s.trim();
-      }
-      if (name) {
-        skills.push({ name: name, level: level });
-        skillNames.push(name);
-      }
-    }
-
-    // contact
-    if (d.contact && typeof d.contact === 'object') {
-      email = (d.contact.email && typeof d.contact.email === 'string') ? d.contact.email.trim() : '';
-      phone = (d.contact.phone && typeof d.contact.phone === 'string') ? d.contact.phone.trim() : '';
-    }
-    website = (d.contact && d.contact.website && typeof d.contact.website === 'string') ? d.contact.website.trim() : '';
-    if (!website && socialsObj && socialsObj.website) {
-      website = socialsObj.website.trim();
-    }
-    const address = (d.contact && d.contact.address && typeof d.contact.address === 'string') ? d.contact.address.trim() : '';
-    const addressVisible = !!(d.contact && d.contact.addressVisible);
-
-    // location
-    location = (d.location && typeof d.location === 'string') ? d.location.trim() : '';
-
-    // position fallback
-    if (!position && d.roles && Array.isArray(d.roles) && d.roles.length > 0) {
-      position = d.roles[0];
-    }
-
-    // available
-    available = !!(d.available);
-
-    // all education
-    let allEdu = [];
-    if (d.education && Array.isArray(d.education)) {
-      allEdu = d.education;
-    }
-    education = [];
-    certificates = [];
-    for (let i = 0; i < allEdu.length; i++) {
-      const x = allEdu[i];
-      if (!x) continue;
-      const school = (x.school && typeof x.school === 'string') ? x.school.trim() : '';
-      const degree = (x.degree && typeof x.degree === 'string') ? x.degree.trim() : '';
-      const start = (x.start && typeof x.start === 'string') ? x.start.trim() : '';
-      const end = (x.end && typeof x.end === 'string') ? x.end.trim() : '';
-      const grade = (x.grade && typeof x.grade === 'string') ? x.grade.trim() : (x.gpa && typeof x.gpa === 'string') ? x.gpa.trim() : '';
-      const kind = (x.kind && typeof x.kind === 'string') ? x.kind.toLowerCase() : '';
-      if (school || degree || start || end || grade) {
-        const entry = { school, degree, start, end, grade };
-        if (kind === 'certificate') {
-          certificates.push(entry);
-        } else {
-          education.push(entry);
-        }
-      }
-    }
-
-    // projects
-    let rawProjects = [];
-    if (d.projects && Array.isArray(d.projects)) {
-      rawProjects = d.projects;
-    }
-    projects = [];
-    for (let i = 0; i < rawProjects.length; i++) {
-      const p = rawProjects[i];
-      if (!p) continue;
-      const name = (p.name && typeof p.name === 'string') ? p.name.trim() : (p.title && typeof p.title === 'string') ? p.title.trim() : '';
-      const description = (p.description && typeof p.description === 'string') ? p.description.trim() : '';
-      const link = (p.link && typeof p.link === 'string') ? p.link.trim() : (p.demo && typeof p.demo === 'string') ? p.demo.trim() : '';
-      const codeLink = (p.codeLink && typeof p.codeLink === 'string') ? p.codeLink.trim() : (p.code && typeof p.code === 'string') ? p.code.trim() : '';
-      const image = p.image && typeof p.image === 'string' ? p.image : safeDataUrl(p.image, IMAGE_TYPES);
-      const tags = p.tags && Array.isArray(p.tags) ? p.tags.filter(t => typeof t === 'string' && t.trim()).map(t => t.trim()) : [];
-      const category = (p.category && typeof p.category === 'string') ? p.category.trim() : '';
-      const year = (p.year && typeof p.year === 'string') ? p.year.trim() : '';
-      const points = p.points && Array.isArray(p.points) ? p.points.filter(t => typeof t === 'string' && t.trim()).map(t => t.trim()) : [];
-      if (name || description || link || image || codeLink || year || category || tags.length > 0 || points.length > 0) {
-        projects.push({ name, description, link, codeLink, image, category, year, tags, points });
-      }
-    }
-
-    // stats
-    let rawStats = [];
-    if (d.stats && Array.isArray(d.stats)) {
-      rawStats = d.stats;
-    }
-    stats = [];
-    for (let i = 0; i < rawStats.length; i++) {
-      const x = rawStats[i];
-      if (!x) continue;
-      const value = (x.value && typeof x.value === 'string') ? x.value.trim() : '';
-      const label = (x.label && typeof x.label === 'string') ? x.label.trim() : '';
-      if (value && label) {
-        stats.push({ value, label });
-      }
-    }
-
-    // logos
-    let rawLogos = [];
-    if (d.logos && Array.isArray(d.logos)) {
-      rawLogos = d.logos;
-    } else if (d.clientLogos && Array.isArray(d.clientLogos)) {
-      rawLogos = d.clientLogos;
-    }
-    logos = [];
-    for (let i = 0; i < rawLogos.length; i++) {
-      const x = rawLogos[i];
-      if (!x) continue;
-      const lname = (x.name && typeof x.name === 'string') ? x.name.trim() : '';
-      const limage = x.image && typeof x.image === 'string' ? x.image : safeDataUrl(x.image, IMAGE_TYPES);
-      if (lname || limage) {
-        logos.push({ name: lname, image: limage });
-      }
-    }
-
-    // clientsText
-    clientsText = (d.clientsText && typeof d.clientsText === 'string') ? d.clientsText.trim() : '';
-
-    // hero buttons
-    if (d.heroButtons && Array.isArray(d.heroButtons)) {
-      heroButtons = [];
-      for (let i = 0; i < d.heroButtons.length; i++) {
-        const b = d.heroButtons[i];
-        if (b && typeof b === 'object') {
-          const label = (b.label && typeof b.label === 'string') ? b.label.trim() : '';
-          const url = (b.url && typeof b.url === 'string') ? b.url.trim() : '';
-          if (label && url) {
-            heroButtons.push({ label, url });
-          }
-        }
-      }
-      if (heroButtons.length > 2) heroButtons.length = 2;
-    }
-
-    // determine visible sections
-    const showHero = name || headline || intro || showAvailable || photo || socials.length > 0 || cvHref;
-    const showAbout = about || clientsText;
-    const showSkills = skills.length > 0;
-    const showProjects = projects.length > 0;
-    const showEducation = education.length > 0 || certificates.length > 0;
-    const showContact = email || socials.length > 0 || (phone && !showAvailable);
-
-    // build navigation
-    let navHtml = '';
-    if (showAbout) navHtml += '<a href="#about">About</a>';
-    if (showSkills) navHtml += '<a href="#skills">Skills</a>';
-    if (showProjects) navHtml += '<a href="#projects">Projects</a>';
-    if (showEducation) navHtml += '<a href="#education">Education</a>';
-    if (certificates.length) navHtml += '<a href="#certificates">Certificates</a>';
-    if (showContact) navHtml += '<a href="#contact">Contact</a>';
-
-    // build CV button
-    let cvButton = '';
-    if (cvHref) {
-      cvButton = '<a class="btn btn-cv" href="' + esc(cvHref) + '" download="' + esc(cvName) + '">Download CV</a>';
-    }
-
-    // build email link
-    let emailLink = '';
-    if (email) {
-      emailLink = '<a class="btn btn-dark" href="mailto:' + esc(email) + '">Send Email</a>';
-    }
-
-    // build phone link
-    let phoneLink = '';
-    if (phone) {
-      const tel = phone.replace(/[^\d+]/g, '');
-      phoneLink = '<a class="btn btn-outline" href="tel:' + tel + '">Phone</a>';
-    }
-
-    // build website link
-    let websiteLink = '';
-    const safeWebsiteHref = safeHref(website);
-    if (safeWebsiteHref) {
-      websiteLink = '<a class="btn btn-outline" href="' + safeWebsiteHref + '" target="_blank" rel="noopener noreferrer">Website</a>';
-    }
-
-    // build social links for contact section
-    let socialLinksHtml = '';
-    if (socials.length > 0) {
-      socialLinksHtml = '<div class="social-row">';
-      for (let i = 0; i < socials.length; i++) {
-        const s = socials[i];
-        const href = safeHref(s.url);
-        if (href) {
-          socialLinksHtml += '<a class="social-link" href="' + href + '" target="_blank" rel="noopener noreferrer">';
-          socialLinksHtml += '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M4 7h16M4 12h16M4 17h16"></path></svg>';
-          socialLinksHtml += esc(s.label || 'Social') + '</a>';
-        }
-      }
-      socialLinksHtml += '</div>';
-    }
-
-    // build skills tags
-    let skillsHtml = '';
-    if (skills.length > 0) {
-      skillsHtml = '<div>';
-      for (let i = 0; i < skills.length; i++) {
-        skillsHtml += '<span class="skill-tag">' + esc(skills[i].name) + '</span>';
-      }
-      skillsHtml += '</div>';
-    }
-
-    // build education HTML
-    let eduHtml = '';
-    if (education.length > 0) {
-      eduHtml += '<h3>Education</h3>';
-      for (let i = 0; i < education.length; i++) {
-        const e = education[i];
-        eduHtml += '<div>';
-        if (e.school) eduHtml += '<div>' + esc(e.school) + '</div>';
-        if (e.degree) eduHtml += '<div>' + esc(e.degree) + '</div>';
-        if (e.start || e.end) eduHtml += '<div>' + esc(e.start || '') + ' ' + esc(e.end || '') + '</div>';
-        if (e.grade) eduHtml += '<div>Grade: ' + esc(e.grade) + '</div>';
-        eduHtml += '</div>';
-      }
-    }
-    if (certificates.length > 0) {
-      eduHtml += '<h3>Certificates</h3>';
-      for (let i = 0; i < certificates.length; i++) {
-        const c = certificates[i];
-        eduHtml += '<div class="cert-card">';
-        if (c.title) eduHtml += '<div class="cert-title">' + esc(c.title) + '</div>';
-        if (c.issuer) eduHtml += '<div class="cert-issuer">' + esc(c.issuer) + '</div>';
-        if (c.year) eduHtml += '<div class="cert-year">' + esc(c.year) + '</div>';
-        if (c.description) eduHtml += '<div class="cert-desc">' + esc(c.description) + '</div>';
-        eduHtml += '</div>';
-      }
-    }
-
-    // build projects HTML
-    let projectsHtml = '';
-    if (projects.length > 0) {
-      projectsHtml += '<h2>Projects</h2>';
-      for (let i = 0; i < projects.length; i++) {
-        const p = projects[i];
-        projectsHtml += '<div class="proj-item">';
-        projectsHtml += '<div class="proj-name">' + esc(p.name) + '</div>';
-        if (p.description) projectsHtml += '<div class="proj-desc">' + esc(p.description) + '</div>';
-        if (p.image) projectsHtml += '<div class="proj-img"><img src="' + p.image + '" alt="Project"></div>';
-        if (p.tags && p.tags.length > 0) {
-          projectsHtml += '<div class="proj-tags">';
-          for (let j = 0; j < p.tags.length; j++) {
-            projectsHtml += '<span class="proj-tag">' + esc(p.tags[j]) + '</span>';
-          }
-          projectsHtml += '</div>';
-        }
-        if (p.link) projectsHtml += '<a class="btn btn-secondary" href="' + esc(p.link) + '">View Demo</a>';
-        if (p.codeLink) projectsHtml += '<a class="btn btn-secondary" href="' + esc(p.codeLink) + '">View Code</a>';
-        if (p.year) projectsHtml += '<span>Year: ' + esc(p.year) + '</span>';
-        if (p.category) projectsHtml += '<span>Category: ' + esc(p.category) + '</span>';
-        if (p.points && p.points.length > 0) {
-          projectsHtml += '<div class="proj-points">';
-          for (let j = 0; j < p.points.length; j++) {
-            projectsHtml += '<span>• ' + esc(p.points[j]) + '</span>';
-          }
-          projectsHtml += '</div>';
-        }
-        projectsHtml += '</div>';
-      }
-    }
-
-    // build stats HTML
-    let statsHtml = '';
-    if (stats.length > 0) {
-      statsHtml += '<div class="stat-line">';
-      for (let i = 0; i < stats.length; i++) {
-        statsHtml += '<span class="stat-value">' + esc(stats[i].value) + '</span> <span>' + esc(stats[i].label) + '</span>';
-      }
-      statsHtml += '</div>';
-    }
-
-    // build logos HTML
-    let logosHtml = '';
-    if (logos.length > 0) {
-      logosHtml += '<div class="client-logos">';
-      for (let i = 0; i < logos.length; i++) {
-        const l = logos[i];
-        logosHtml += '<img src="' + (l.image || '') + '" alt="' + esc(l.name) + '" width="80">';
-      }
-      logosHtml += '</div>';
-    }
-
-    // build about text
-    let aboutHtml = '';
-    if (about) {
-      aboutHtml += '<p style="font-size: 14px; line-height: 1.6; color: #6B3A6F;">' + esc(about) + '</p>';
-    }
-    if (clientsText) {
-      aboutHtml += '<p style="font-size: 13px; color: #6B3A6F; margin-top: 6px;">' + esc(clientsText) + '</p>';
-    }
-
-    // build contact HTML
-    let contactHtml = '';
-    if (showContact) {
-      contactHtml += '<section id="contact">';
-      contactHtml += '<h2>Contact</h2>';
-      contactHtml += '<div class="contact-row">';
-      if (email) contactHtml += '<div><a class="btn btn-dark" href="mailto:' + esc(email) + '">Send Email</a><span style="margin-left: 8px;">' + esc(email) + '</span></div>';
-      if (phone) contactHtml += '<div><a class="btn btn-outline" href="tel:' + tel + '">Phone</a><span style="margin-left: 8px;">' + esc(phone) + '</span></div>';
-      if (safeWebsiteHref) contactHtml += '<div><a class="btn btn-outline" href="' + safeWebsiteHref + '" target="_blank" rel="noopener noreferrer">Website</a><span style="margin-left: 8px;">' + esc(website || '') + '</span></div>';
-      contactHtml += '</div>';
-      contactHtml += socialLinksHtml;
-      if (phone && !showAvailable) {
-        contactHtml += '<p style="font-size: 12px; color: #6B3A6F; margin-top: 8px;">Phone: ' + esc(phone) + '</p>';
-      }
-      contactHtml += '</section>';
-    }
-
-    // build full HTML
-    const title = (name || 'Portfolio') + (headline ? ' - ' + headline : '');
-    const html = '<!DOCTYPE html>' +
-      '<html lang="en">' +
-      '<head>' +
-      '<meta charset="UTF-8">' +
-      '<meta name="viewport" content="width=device-width, initial-scale=1.0">' +
-      '<title>' + esc(title) + '</title>' +
-      (intro ? '<meta name="description" content="' + esc(intro) + '">' : '') +
-      '<style>' +
-      ':root { --bg: #FFF0F5; --pink: #FFC8DE; --pink-light: #FFE8F0; --purple: #E8DAEF; --purple-dark: #A777E5; --muted: #6B3A6F; --line: #D2BCE8; --radius: 20px; }' +
-      '* { box-sizing: border-box; }' +
-      'html { scroll-behavior: smooth; -webkit-text-size-adjust: 100%; }' +
-      'body { margin: 0; background: var(--bg); color: var(--purple); font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, "Noto Sans", "Liberation Sans", sans-serif; font-size: 16px; line-height: 1.7; -webkit-font-smoothing: antialiased; }' +
-      'img { display: block; max-width: 100%; }' +
-      'a { color: inherit; }' +
-      'p, h1, h2, h3 { margin: 0; }' +
-      'ul { margin: 0; padding: 0; list-style: none; }' +
-      'section { scroll-margin-top: 80px; }' +
-      ':focus-visible { outline: 3px solid var(--pink); outline-offset: 3px; }' +
-      '.topbar { position: sticky; top: 0; z-index: 50; background: rgba(255, 255, 255, 0.92); backdrop-filter: blur(14px); -webkit-backdrop-filter: blur(14px); border-bottom: 1px solid var(--line); }' +
-      '.topbar-inner { max-width: 1120px; margin: 0 auto; padding: 13px 24px; display: flex; align-items: center; gap: 22px; }' +
-      '.brand { font-size: 16px; font-weight: 800; letter-spacing: -0.01em; text-decoration: none; max-width: 34vw; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }' +
-      '.brand-mark { display: inline-block; width: 10px; height: 10px; margin-right: 9px; border-radius: 50%; background: var(--yellow); box-shadow: 0 0 0 5px rgba(246, 196, 69, 0.2); vertical-align: 1px; }' +
-      '.nav-links { display: flex; align-items: center; gap: 22px; flex-wrap: wrap; margin-left: auto; }' +
-      '.nav-links a { font-size: 14px; font-weight: 600; color: var(--muted); text-decoration: none; white-space: nowrap; }' +
-      '.nav-links a:hover { color: var(--navy); }' +
-      '.topbar-actions { display: flex; align-items: center; gap: 10px; }' +
-      '.btn { display: inline-flex; align-items: center; justify-content: center; gap: 8px; min-height: 44px; padding: 10px 20px; border-radius: 999px; font-size: 14px; font-weight: 700; line-height: 1.2; text-align: center; text-decoration: none; border: 1px solid transparent; transition: transform 0.18s ease, box-shadow 0.18s ease, background 0.18s ease; }' +
-      '.btn:hover { transform: translateY(-1px); }' +
-      '.btn-primary { background: var(--yellow); color: var(--navy); box-shadow: 0 8px 18px rgba(246, 196, 69, 0.32); }' +
-      '.btn-secondary { background: #FFFFFF; color: var(--navy); border-color: var(--line); box-shadow: var(--shadow-soft); }' +
-      '.btn-cv { background: var(--navy); color: #FFFFFF; min-height: 40px; padding: 8px 17px; }' +
-      '.btn-small { min-height: 38px; padding: 8px 16px; font-size: 13px; }' +
-      '.mobile-menu { display: none; position: relative; }' +
-      '.menu-button { list-style: none; width: 42px; height: 42px; display: grid; place-items: center; border-radius: 12px; border: 1px solid var(--line); background: #FFFFFF; cursor: pointer; }' +
-      '.menu-button::-webkit-details-marker { display: none; }' +
-      '.menu-button svg { width: 21px; height: 21px; }' +
-      '.mobile-nav { position: absolute; right: 0; top: calc(100% + 12px); min-width: 210px; padding: 14px; display: flex; flex-direction: column; gap: 4px; background: #FFFFFF; border: 1px solid var(--line); border-radius: 18px; box-shadow: var(--shadow); }' +
-      '.mobile-nav a { padding: 10px 12px; border-radius: 10px; color: var(--navy); text-decoration: none; font-size: 14px; font-weight: 600; }' +
-      '.mobile-nav a:hover { background: var(--cream); }' +
-      '.mobile-nav .btn-cv { color: #FFFFFF; margin-top: 6px; }' +
-      '.page { max-width: 1120px; margin: 0 auto; padding: 0 24px 80px; }' +
-      '.hero { display: grid; grid-template-columns: minmax(0, 1.15fr) minmax(280px, 0.85fr); align-items: center; gap: 52px; padding: 78px 0 66px; }' +
-      '.hero-copy { min-width: 0; }' +
-      '.availability { display: inline-flex; align-items: center; gap: 9px; padding: 8px 15px; border-radius: 999px; background: var(--cream-deep); color: var(--yellow-ink); font-size: 13px; font-weight: 800; letter-spacing: 0.01em; margin-bottom: 24px; }' +
-      '.availability-dot { width: 8px; height: 8px; border-radius: 50%; background: var(--yellow); box-shadow: 0 0 0 4px rgba(246, 196, 69, 0.22); }' +
-      '.hero-name { font-size: clamp(42px, 6.8vw, 86px); line-height: 0.98; letter-spacing: -0.045em; font-weight: 800; overflow-wrap: anywhere; text-wrap: balance; }' +
-      '.hero-headline { margin-top: 20px; font-size: clamp(20px, 2.6vw, 30px); line-height: 1.35; font-weight: 600; color: var(--navy); max-width: 720px; overflow-wrap: anywhere; }' +
-      '.hero-intro { margin-top: 16px; font-size: 17px; line-height: 1.85; color: var(--muted); max-width: 660px; white-space: pre-line; }' +
-      '.hero-actions { display: flex; flex-wrap: wrap; gap: 12px; margin-top: 30px; }' +
-      '.social-row { display: flex; flex-wrap: wrap; gap: 10px; margin-top: 28px; }' +
-      '.social-link { width: 44px; height: 44px; display: inline-flex; align-items: center; justify-content: center; border-radius: 14px; background: #FFFFFF; border: 1px solid var(--line); color: var(--navy); box-shadow: var(--shadow-soft); text-decoration: none; transition: transform 0.18s ease, border-color 0.18s ease; }' +
-      'a.social-link:hover { transform: translateY(-2px); border-color: var(--yellow); }' +
-      '.social-link svg { width: 21px; height: 21px; }' +
-      '.social-text { max-width: 38px; overflow: hidden; }' +
-      '.skill-tag { display: inline-flex; align-items: center; gap: 4px; padding: 4px 8px; background: var(--pink-light); border-radius: 12px; font-size: 12px; font-weight: 600; color: var(--purple-dark); white-space: nowrap; }' +
-      '.skill-tag-remove { margin-left: 4px; padding: 2px 6px; background: transparent; border: none; color: var(--muted); font-size: 11px; cursor: pointer; }' +
-      '.section-divider { height: 1px; background: var(--line); margin: 40px 0; }' +
-      '.stat-item { display: flex; gap: 8px; font-size: 14px; }' +
-      '.stat-value { font-weight: 700; color: var(--ink); }' +
-      '.service-item { margin-bottom: 20px; padding-bottom: 16px; border-bottom: 1px solid var(--line); }' +
-      '.service-title { font-weight: 600; margin-bottom: 4px; display: block; }' +
-      '.service-subtitle { font-size: 13px; color: var(--ink-muted); margin-bottom: 8px; display: block; }' +
-      '.service-items { margin-top: 6px; font-size: 13px; }' +
-      '.service-items span { margin-right: 4px; }' +
-      '.stat-line { display: flex; justify-content: space-between; font-size: 14px; margin-bottom: 8px; }' +
-      '.cert-item { margin-bottom: 16px; padding: 8px 0; }' +
-      '.cert-title { font-weight: 600; font-size: 14px; }' +
-      '.cert-issuer { font-size: 13px; color: var(--ink-muted); margin-top: 4px; display: block; }' +
-      '.cert-year { font-size: 12px; color: var(--ink-muted); margin-top: 4px; display: block; }' +
-      '.cert-desc { font-size: 12px; color: var(--ink-muted); margin-top: 4px; display: block; max-width: 90%; }' +
-      '.lang-item { margin-bottom: 12px; }' +
-      '.lang-name { font-weight: 600; display: inline-block; min-width: 40%; }' +
-      '.lang-level { font-size: 12px; color: var(--ink-muted); margin-left: 4px; }' +
-      '.client-logo { margin: 8px 0; text-align: center; }' +
-      '.client-logo img { max-width: 100%; max-height: 120px; object-fit: contain; border-radius: 10px; border: 1px solid var(--line); padding: 8px; background: #fff; }' +
-      '.client-name { font-size: 12px; color: var(--ink-muted); text-align: center; margin-top: 4px; }' +
-      '.empty-state { text-align: center; color: var(--ink-muted); padding: 40px 20px; }' +
-      '.hero-photo { position: relative; }' +
-      '.hero-photo img { border-radius: 24px; box-shadow: 0 12px 32px rgba(19, 36, 59, 0.07); }' +
-      '.hero-photo initials { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; font-size: 48px; color: var(--cream); display: none; }' +
-      '.hero-photo.initial-show initials { display: flex; }' +
-      '.no-photo-initials { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; font-size: 48px; color: var(--cream); background: var(--pink); border-radius: 24px; }' +
-      '.client-logos { display: flex; flex-wrap: wrap; gap: 12px; justify-content: center; }' +
-      '.footer { margin-top: 40px; padding-top: 24px; border-top: 1px solid var(--line); font-size: 12px; color: var(--ink-muted); text-align: center; }' +
-      '</style>' +
-      '</head>' +
-      '<body>' +
-      '<header class="topbar">' +
-      '<div class="topbar-inner">' +
-      '<a class="brand" href="#home"><span class="brand-mark"></span>' + esc(name || '') + '</a>' +
-      '<div class="nav-links">' + navHtml + '</div>' +
-      '<div class="topbar-actions">' + cvButton + emailLink + phoneLink + websiteLink + socialLinksHtml + '</div>' +
-      '</div>' +
-      '</header>' +
-      '<main class="page">' +
-      '<section class="hero' + (photo ? ' hero-photo' : '') + (photo ? ' initial-show' : '') + '">' +
-      (photo ? '<img src="' + photo + '" alt="Profile photo of ' + esc(name || '') + '">' : '<div class="no-photo-initials">' + (name ? getInitials(name) : 'Y') + '</div>') +
-      (!photo ? '<span class="hero-photo initials">' + (name ? getInitials(name) : 'Y') + '</span>' : '') +
-      '</section>';
-
-    // Hero section (if showHero and has name/headline)
-    if (showHero && (name || headline)) {
-      html += '<div class="hero">' +
-        '<div class="hero-copy">' +
-        (headline ? '<h1 class="hero-headline">' + esc(headline) + '</h1>' : '') +
-        (intro ? '<p class="hero-intro">' + esc(intro) + '</p>' : '') +
-        (showAvailable ? '<div class="availability"><span class="availability-dot"></span>Available for work</div>' : '') +
-        (heroButtons.length ? heroButtons.map(function(b) { return '<a class="btn btn-secondary" href="' + esc(b.url) + '">' + esc(b.label) + '</a>'; }).join('') : '') +
-        '</div>' +
-        '</div>';
-    }
-
-    // Skills
-    if (showSkills) {
-      html += '<section>' +
-        '<h2 style="font-size: 20px; font-weight: 600; color: var(--purple); margin-bottom: 24px;">Skills</h2>' +
-        skillsHtml +
-        '</section>';
-    }
-
-    // Projects
-    if (showProjects) {
-      html += '<section>' +
-        '<h2 style="font-size: 20px; font-weight: 600; color: var(--purple); margin-bottom: 24px;">Projects</h2>' +
-        projectsHtml +
-        '</section>';
-    }
-
-    // Education / Certificates
-    if (showEducation) {
-      html += '<section>' +
-        eduHtml +
-        '</section>';
-    }
-
-    // About
-    if (showAbout) {
-      html += '<section>' +
-        aboutHtml +
-        '</section>';
-    }
-
-    // Contact
-    if (showContact) {
-      html += contactHtml;
-    }
-
-    html += '</main>' +
-      '<footer class="footer">' +
-      '<p>Made with Portfolio Maker.' + (cvHref ? ' <a class="btn btn-cv" href="' + cvHref + '" download="' + esc(cvName) + '">Download CV</a>' : '') + '</p>' +
-      '</footer>' +
-      '</body>' +
-      '</html>';
-
-    // Simple initials helper inline
-    const initialsFunc = 'function getInitials(n){const p=(n||"").trim().split(/\\s+/).filter(Boolean);return p.length===0?"Y":p.length===1?p[0].slice(0,2).toUpperCase():(p[0][0]+p[p.length-1][0]).toUpperCase();}';
-
-    return html + '<script>' + initialsFunc + '</script>';
   }
-};
+  function has(v) { return String(v ?? '').trim().length > 0; }
+  function initials(name) {
+    const p = String(name || '').trim().split(/\s+/).filter(Boolean);
+    if (!p.length) return 'Y';
+    if (p.length === 1) return p[0].slice(0, 2).toUpperCase();
+    return (p[0][0] + p[p.length - 1][0]).toUpperCase();
+  }
+  function joinParts(parts, sep) { return parts.filter(has).join(sep); }
+
+  function render(data, options) {
+    const N = window.PortfolioData ? window.PortfolioData(data) : (data || {});
+    const motionOn = !options || options.motion !== false;
+
+    const name = N.name || 'Your Name';
+    const position = N.position || '';
+    const headline = N.headline || position;
+    const intro = N.intro || '';
+    const about = N.about || '';
+    const photo = N.photo || '';
+    const age = N.age || '';
+    const location = N.location || '';
+    const email = N.email || '';
+    const phone = N.phone || '';
+    const address = N.address || '';
+    const website = N.website || '';
+    const tel = phone.replace(/[^\d+]/g, '');
+    const skills = N.skills || [];
+    const experience = N.experience || [];
+    const education = N.education || [];
+    const certifications = N.certifications || [];
+    const languages = N.languages || [];
+    const projects = N.projects || [];
+    const services = N.services || [];
+    const stats = N.stats || [];
+    const logos = N.logos || [];
+    const socials = N.socials || [];
+    const heroButtons = N.heroButtons || [];
+    const cvHref = N.cvHref || '';
+    const cvName = N.cvName || 'cv';
+
+    const showAbout = has(about) || has(N.clientsText) || logos.length > 0 ||
+      has(email) || has(phone) || has(location) || has(address) || has(age) || has(website);
+    const showSkills = skills.length > 0;
+    const showExperience = experience.length > 0;
+    const showProjects = projects.length > 0;
+    const showServices = services.length > 0;
+    const showEducation = education.length > 0 || certifications.length > 0 || languages.length > 0;
+    const showContact = has(email) || has(phone) || has(location) || has(website) || socials.length > 0;
+
+    const nav = [['top', 'Home']];
+    if (showAbout) nav.push(['about', 'About']);
+    if (showSkills) nav.push(['skills', 'Skills']);
+    if (showExperience) nav.push(['experience', 'Experience']);
+    if (showProjects) nav.push(['projects', 'Projects']);
+    if (showServices) nav.push(['services', 'Services']);
+    if (showEducation) nav.push(['education', 'Education']);
+    if (showContact) nav.push(['contact', 'Contact']);
+    const navHtml = nav.map(([id, label]) => `<a href="#${id}">${label}</a>`).join('');
+    const mobileNavHtml = `<details class="mobile-menu"><summary class="menu-button" aria-label="Open menu"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M4 7h16M4 12h16M4 17h16"></path></svg></summary><nav class="mobile-nav" aria-label="Sections">${navHtml}${cvHref ? `<a class="btn btn-cv" href="${esc(cvHref)}" download="${esc(cvName)}">Download CV</a>` : ''}</nav></details>`;
+
+    const heroActions = [];
+    heroButtons.forEach(b => heroActions.push(`<a class="btn btn-primary" href="${esc(b.url)}"${/^https?:/i.test(b.url) ? ' target="_blank" rel="noopener noreferrer"' : ''}>${esc(b.label)}</a>`));
+    if (cvHref) heroActions.push(`<a class="btn btn-secondary" href="${esc(cvHref)}" download="${esc(cvName)}">Download CV</a>`);
+    if (email) heroActions.push(`<a class="btn btn-secondary" href="mailto:${esc(email)}">Contact me</a>`);
+    if (showProjects) heroActions.push(`<a class="btn btn-secondary" href="#projects">View projects</a>`);
+
+    const socialHtml = socials.map(s => `<a class="social-link" href="${esc(s.url)}" target="_blank" rel="noopener noreferrer">${esc(s.label)}</a>`).join('');
+    const infoItems = [];
+    if (email) infoItems.push(['Email', `<a href="mailto:${esc(email)}">${esc(email)}</a>`]);
+    if (phone) infoItems.push(['Phone', `<a href="tel:${esc(tel)}">${esc(phone)}</a>`]);
+    if (location) infoItems.push(['Location', esc(location)]);
+    if (address && address !== location) infoItems.push(['Address', esc(address)]);
+    if (age) infoItems.push(['Age', esc(age)]);
+    if (website) infoItems.push(['Website', `<a href="${esc(website)}" target="_blank" rel="noopener noreferrer">${esc(website.replace(/^https?:\/\//i, ''))}</a>`]);
+
+    const statsHtml = stats.length
+      ? `<section class="pn" id="stats"><div class="stats-grid">${stats.map(s => `<div class="stat-card"><b>${esc(s.value)}</b><span>${esc(s.label)}</span></div>`).join('')}</div></section>` : '';
+
+    const aboutHtml = showAbout ? `
+    <section class="pn" id="about">
+      <h2 data-r>About <span class="hl">me</span></h2>
+      ${has(about) ? `<p class="about-text" data-r>${esc(about)}</p>` : ''}
+      ${has(N.clientsText) ? `<p class="clients-text" data-r>${esc(N.clientsText)}</p>` : ''}
+      ${infoItems.length ? `<div class="info-grid" data-r>${infoItems.map(([k, v]) => `<div class="info-card"><small>${esc(k)}</small><span>${v}</span></div>`).join('')}</div>` : ''}
+      ${logos.length ? `<div class="logo-row" data-r>${logos.map(l => l.image ? `<img src="${esc(l.image)}" alt="${esc(l.name)}">` : `<span class="logo-name">${esc(l.name)}</span>`).join('')}</div>` : ''}
+    </section>` : '';
+
+    const skillsHtml = showSkills ? `
+    <section class="pn" id="skills">
+      <h2 data-r>My <span class="hl">skills</span></h2>
+      <div class="chips">${skills.map((s, i) => `<span data-r style="--i:${i % 8}">${esc(s.name)}</span>`).join('')}</div>
+    </section>` : '';
+
+    const experienceHtml = showExperience ? `
+    <section class="pn" id="experience">
+      <h2 data-r>Work <span class="hl">experience</span></h2>
+      <div class="tl">${experience.map((x, i) => `
+        <article class="card" data-r style="--i:${i % 3}">
+          <h3>${esc(joinParts([x.role, x.company], ' · '))}</h3>
+          ${(x.start || x.end) ? `<small>${esc(joinParts([x.start, x.end], ' – '))}</small>` : ''}
+          ${x.points.length ? `<ul>${x.points.map(p => `<li>${esc(p)}</li>`).join('')}</ul>` : ''}
+        </article>`).join('')}
+      </div>
+    </section>` : '';
+
+    const projectsHtml = showProjects ? `
+    <section class="pn" id="projects">
+      <h2 data-r>My <span class="hl">projects</span></h2>
+      <div class="grid">${projects.map((p, i) => `
+        <article class="card" data-r style="--i:${i % 3}">
+          ${p.image ? `<img class="proj-img" src="${esc(p.image)}" alt="${esc(p.name || 'Project')}">` : ''}
+          <h3>${esc(p.name || 'Project')}</h3>
+          ${(p.category || p.year) ? `<small>${esc(joinParts([p.category, p.year], ' · '))}</small>` : ''}
+          ${p.description ? `<p>${esc(p.description)}</p>` : ''}
+          ${p.points.length ? `<ul>${p.points.map(pt => `<li>${esc(pt)}</li>`).join('')}</ul>` : ''}
+          ${p.tags.length ? `<div class="tg">${p.tags.map(t => `<span>${esc(t)}</span>`).join('')}</div>` : ''}
+          ${(p.demo || p.code) ? `<div class="btn-row">${p.demo ? `<a class="l" href="${esc(p.demo)}" target="_blank" rel="noopener noreferrer">View project ↗</a>` : ''}${p.code ? `<a class="l" href="${esc(p.code)}" target="_blank" rel="noopener noreferrer">View code ↗</a>` : ''}</div>` : ''}
+        </article>`).join('')}
+      </div>
+    </section>` : '';
+
+    const servicesHtml = showServices ? `
+    <section class="pn" id="services">
+      <h2 data-r>What I <span class="hl">offer</span></h2>
+      <div class="grid">${services.map((s, i) => `
+        <article class="card" data-r style="--i:${i % 3}">
+          <h3>${esc(s.title || 'Service')}</h3>
+          ${s.subtitle ? `<small>${esc(s.subtitle)}</small>` : ''}
+          ${s.description ? `<p>${esc(s.description)}</p>` : ''}
+          ${s.items.length ? `<div class="tg">${s.items.map(it => `<span>${esc(it)}</span>`).join('')}</div>` : ''}
+          ${s.price ? `<b class="price">${esc(s.price)}</b>` : ''}
+        </article>`).join('')}
+      </div>
+    </section>` : '';
+
+    const educationHtml = showEducation ? `
+    <section class="pn" id="education">
+      <h2 data-r><span class="hl">Education</span> &amp; more</h2>
+      <div class="two">
+        <div>
+          ${education.length ? `<h3 class="h">Education</h3><div class="grid">${education.map(x => `
+            <div class="card" data-r>
+              <h3>${esc(x.degree || x.school || 'Education')}</h3>
+              ${x.degree && x.school ? `<p>${esc(x.school)}</p>` : ''}
+              ${(x.start || x.end) ? `<small>${esc(joinParts([x.start, x.end], ' – '))}</small>` : ''}
+              ${x.grade ? `<small>Grade: ${esc(x.grade)}</small>` : ''}
+              ${x.description ? `<p>${esc(x.description)}</p>` : ''}
+            </div>`).join('')}</div>` : ''}
+          ${languages.length ? `<h3 class="h" style="margin-top:24px">Languages</h3><div class="grid">${languages.map(x => `<div class="card lang" data-r><b>${esc(x.name)}</b><small>${esc(x.level)}</small></div>`).join('')}</div>` : ''}
+        </div>
+        <div>
+          ${certifications.length ? `<h3 class="h">Certificates</h3><div class="grid">${certifications.map(x => `
+            <div class="card" data-r>
+              <h3>${esc(x.title || 'Certificate')}</h3>
+              ${x.issuer ? `<p>${esc(x.issuer)}</p>` : ''}
+              ${x.year ? `<small>${esc(x.year)}</small>` : ''}
+              ${x.description ? `<p>${esc(x.description)}</p>` : ''}
+            </div>`).join('')}</div>` : ''}
+        </div>
+      </div>
+    </section>` : '';
+
+    const contactHtml = showContact ? `
+    <section class="pn ct" id="contact">
+      <h2 data-r>Get in <span class="hl">touch</span></h2>
+      ${(email || phone || location) ? `<p data-r class="contact-line">${esc([email, phone, location].filter(Boolean).join('  ·  '))}</p>` : ''}
+      <div class="btns" data-r>
+        ${email ? `<a class="btn btn-primary" href="mailto:${esc(email)}">Send email</a>` : ''}
+        ${phone ? `<a class="btn btn-secondary" href="tel:${esc(tel)}">Call</a>` : ''}
+        ${socials.map(s => `<a class="btn btn-secondary" href="${esc(s.url)}" target="_blank" rel="noopener noreferrer">${esc(s.label)}</a>`).join('')}
+      </div>
+    </section>` : '';
+
+    const css = `
+:root{--bg:#fff0f5;--pink:#ffc8de;--pink-light:#ffe8f0;--purple:#7a4a9e;--purple-dark:#a777e5;--ink:#4a2a5e;--muted:#6b3a6f;--line:#d2bce8;--radius:18px;--max:1120px}
+*{box-sizing:border-box}html{scroll-behavior:smooth;-webkit-text-size-adjust:100%}
+body{margin:0;background:var(--bg);color:var(--ink);font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,Helvetica,Arial,sans-serif;line-height:1.7;-webkit-font-smoothing:antialiased}
+img{display:block;max-width:100%}a{color:inherit}h1,h2,h3,p,ul{margin:0}ul{padding:0;list-style:none}
+section[id]{scroll-margin-top:84px}
+.js [data-r]{opacity:0;transform:translateY(20px);transition:opacity .7s cubic-bezier(.22,1,.36,1),transform .7s cubic-bezier(.22,1,.36,1);transition-delay:calc(var(--i,0)*70ms)}
+.js [data-r].in{opacity:1;transform:none}
+.topbar{position:sticky;top:0;z-index:50;background:rgba(255,255,255,.9);backdrop-filter:blur(14px);-webkit-backdrop-filter:blur(14px);border-bottom:1px solid var(--line)}
+.topbar-inner{max-width:var(--max);margin:0 auto;padding:13px 24px;display:flex;align-items:center;gap:22px}
+.brand{font-size:16px;font-weight:800;text-decoration:none;max-width:34vw;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.brand-mark{display:inline-block;width:10px;height:10px;margin-right:9px;border-radius:50%;background:var(--purple-dark);box-shadow:0 0 0 5px rgba(167,119,229,.2);vertical-align:1px}
+.nav-links{display:flex;align-items:center;gap:20px;flex-wrap:wrap;margin-left:auto}
+.nav-links a{font-size:14px;font-weight:600;color:var(--muted);text-decoration:none;white-space:nowrap}
+.nav-links a:hover{color:var(--purple)}
+.topbar-actions{display:flex;align-items:center;gap:10px}
+.btn{display:inline-flex;align-items:center;justify-content:center;gap:8px;min-height:42px;padding:9px 20px;border-radius:999px;font-size:14px;font-weight:700;text-decoration:none;border:1px solid transparent;transition:transform .18s,box-shadow .18s;cursor:pointer}
+.btn:hover{transform:translateY(-1px)}
+.btn-primary{background:var(--purple-dark);color:#fff;box-shadow:0 8px 18px rgba(167,119,229,.3)}
+.btn-secondary{background:#fff;color:var(--ink);border-color:var(--line)}
+.btn-cv{background:var(--ink);color:#fff;min-height:38px;padding:8px 16px}
+.mobile-menu{display:none;position:relative;margin-left:auto}
+.menu-button{list-style:none;width:42px;height:42px;display:grid;place-items:center;border-radius:12px;border:1px solid var(--line);background:#fff;cursor:pointer;color:var(--ink)}
+.menu-button::-webkit-details-marker{display:none}.menu-button svg{width:20px;height:20px}
+.mobile-nav{position:absolute;right:0;top:calc(100% + 12px);min-width:210px;padding:14px;display:flex;flex-direction:column;gap:4px;background:#fff;border:1px solid var(--line);border-radius:18px;box-shadow:0 12px 32px rgba(74,42,94,.14);z-index:60}
+.mobile-nav a{padding:10px 12px;border-radius:10px;color:var(--ink);text-decoration:none;font-size:14px;font-weight:600}
+.mobile-nav a:hover{background:var(--pink-light)}
+.mobile-nav .btn-cv{color:#fff;text-align:center;margin-top:6px}
+.page{max-width:var(--max);margin:0 auto;padding:0 24px 70px}
+.hero{display:grid;grid-template-columns:minmax(0,1.15fr) minmax(260px,.85fr);gap:48px;align-items:center;padding:70px 0 56px}
+.availability{display:inline-flex;align-items:center;gap:8px;padding:7px 15px;border-radius:999px;background:var(--pink-light);color:var(--muted);font-size:13px;font-weight:800;margin-bottom:20px}
+.hero-name{font-size:clamp(40px,6.4vw,76px);line-height:.98;letter-spacing:-.04em;font-weight:800;overflow-wrap:anywhere}
+.hero-headline{margin-top:18px;font-size:clamp(20px,2.6vw,28px);line-height:1.35;font-weight:600;color:var(--muted);max-width:720px}
+.hero-intro{margin-top:14px;font-size:17px;line-height:1.85;color:var(--muted);max-width:640px;white-space:pre-line}
+.hero-actions{display:flex;flex-wrap:wrap;gap:12px;margin-top:26px}
+.social-row{display:flex;flex-wrap:wrap;gap:10px;margin-top:22px}
+.social-link{display:inline-flex;align-items:center;padding:7px 14px;border-radius:999px;background:#fff;border:1px solid var(--line);color:var(--muted);font-size:13px;font-weight:600;text-decoration:none;transition:.2s}
+.social-link:hover{background:var(--purple-dark);color:#fff;border-color:var(--purple-dark)}
+.hero-photo{display:grid;place-items:center}
+.hero-photo img,.hero-initials{width:min(100%,320px);aspect-ratio:1;border-radius:44% 56% 52% 48% / 50% 44% 56% 50%;object-fit:cover;border:8px solid rgba(255,255,255,.85);box-shadow:0 20px 46px rgba(74,42,94,.16)}
+.hero-initials{display:grid;place-items:center;background:linear-gradient(135deg,#ffdff0,var(--purple-dark));font-size:76px;font-weight:800;color:#fff}
+.pn{padding:52px 0}
+.pn h2{font-size:clamp(28px,3.5vw,40px);line-height:1.1;letter-spacing:-.03em;font-weight:800;margin-bottom:28px}
+.hl{background:linear-gradient(transparent 62%,var(--pink) 62%,var(--pink) 92%,transparent 92%)}
+.card{background:#fff;border:1px solid var(--line);border-radius:20px;padding:22px;box-shadow:0 8px 24px rgba(74,42,94,.06);transition:transform .3s,box-shadow .3s;min-width:0}
+.card:hover{transform:translateY(-5px);box-shadow:0 18px 40px rgba(74,42,94,.13)}
+.card h3{font-size:18px;overflow-wrap:anywhere}.card p{color:var(--muted);font-size:15px;white-space:pre-line}.card small{display:block;color:var(--purple-dark);font-weight:600;margin-top:2px}
+.card ul{margin-top:10px;display:grid;gap:5px;color:var(--muted);font-size:14px}
+.card ul li{padding-left:16px;position:relative}.card ul li::before{content:"";position:absolute;left:0;top:9px;width:6px;height:6px;border-radius:50%;background:var(--purple-dark)}
+.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(260px,1fr));gap:20px}
+.tl{display:grid;gap:18px}
+.chips{display:flex;flex-wrap:wrap;gap:12px}
+.chips span{padding:10px 18px;border-radius:12px;background:#fff;border:1px solid var(--line);font-weight:600;font-size:14px;transition:.25s}
+.chips span:hover{transform:translateY(-3px);background:var(--pink-light)}
+.tg{display:flex;flex-wrap:wrap;gap:8px;margin:10px 0}.tg span{font-size:12px;font-weight:600;padding:3px 10px;border-radius:999px;background:var(--pink-light);color:var(--muted)}
+.btn-row{display:flex;flex-wrap:wrap;gap:14px;margin-top:8px}
+.card a.l{color:var(--purple-dark);font-weight:600;text-decoration:none}.card a.l:hover{text-decoration:underline}
+.proj-img{width:100%;aspect-ratio:16/9;object-fit:cover;border-radius:12px;margin-bottom:12px}
+.price{display:inline-block;margin-top:10px;color:var(--purple-dark)}
+.two{display:grid;grid-template-columns:1fr 1fr;gap:28px}.two h3.h{font-size:18px;color:var(--purple-dark);margin-bottom:14px}.two .grid{grid-template-columns:1fr}
+.lang{display:flex;justify-content:space-between;align-items:center;gap:12px}
+.stats-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:16px}
+.stat-card{background:#fff;border:1px solid var(--line);border-radius:18px;padding:20px;text-align:center;box-shadow:0 8px 24px rgba(74,42,94,.06)}
+.stat-card b{display:block;font-size:32px;line-height:1.1;color:var(--purple-dark)}.stat-card span{color:var(--muted);font-size:13px}
+.about-text{font-size:18px;line-height:1.9;color:#5a3270;white-space:pre-line;max-width:780px}
+.clients-text{margin-top:14px;color:var(--muted);font-size:15px}
+.info-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(210px,1fr));gap:12px;margin-top:22px}
+.info-card{background:#fff;border:1px solid var(--line);border-radius:14px;padding:14px 16px;min-width:0}
+.info-card small{display:block;font-size:11px;font-weight:700;letter-spacing:.1em;text-transform:uppercase;color:var(--purple-dark);margin-bottom:4px}
+.info-card span,.info-card a{font-size:14px;color:var(--ink);font-weight:600;overflow-wrap:anywhere;text-decoration:none}
+.info-card a:hover{color:var(--purple-dark)}
+.logo-row{display:flex;flex-wrap:wrap;gap:12px;margin-top:22px;align-items:center}
+.logo-row img{max-height:46px;max-width:130px;object-fit:contain;background:#fff;padding:6px 10px;border-radius:10px;border:1px solid var(--line)}
+.logo-name{padding:8px 14px;border:1px solid var(--line);border-radius:10px;background:#fff;color:var(--muted);font-size:13px;font-weight:600}
+.ct{text-align:center}.contact-line{color:var(--muted)}.btns{display:flex;flex-wrap:wrap;gap:12px;justify-content:center;margin-top:20px}
+footer{text-align:center;padding:28px 24px 40px;color:var(--muted);font-size:13px;border-top:1px solid var(--line)}
+@media(max-width:900px){.hero{grid-template-columns:1fr;gap:30px;padding:46px 0 36px}.hero-photo{order:-1}.hero-photo img,.hero-initials{width:min(70vw,260px)}.two{grid-template-columns:1fr}}
+@media(max-width:760px){.topbar-inner{padding:11px 16px;gap:12px}.brand{max-width:46vw;font-size:15px}.nav-links{display:none}.mobile-menu{display:block}.topbar-actions{display:none}.page{padding:0 16px 56px}.pn{padding:36px 0}}
+.no-motion *, .no-motion *::before, .no-motion *::after { animation: none !important; transition: none !important; }
+@media (prefers-reduced-motion: reduce) { html { scroll-behavior: auto; } *, *::before, *::after { animation: none !important; transition: none !important; } .js [data-r] { opacity: 1 !important; transform: none !important; } }
+`;
+
+    const js = `(function(){
+var r=document.documentElement;
+if(r.classList.contains('no-motion')||matchMedia('(prefers-reduced-motion: reduce)').matches||!('IntersectionObserver' in window)){r.classList.remove('js');return}
+var io=new IntersectionObserver(function(es){es.forEach(function(e){if(e.isIntersecting){e.target.classList.add('in');io.unobserve(e.target)}})},{threshold:.12});
+[].forEach.call(document.querySelectorAll('[data-r]'),function(el){io.observe(el)});
+[].forEach.call(document.querySelectorAll('.mobile-nav a'),function(a){a.addEventListener('click',function(){var d=a.closest('details');if(d)d.open=false})});
+})();`;
+
+    return `<!DOCTYPE html>
+<html lang="en" class="${motionOn ? 'js' : 'no-motion'}">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>${esc(name)}${position ? ' – ' + esc(position) : ''}</title>
+${intro ? `<meta name="description" content="${esc(intro)}">` : ''}
+<style>${css}</style>
+</head>
+<body>
+<header class="topbar">
+  <div class="topbar-inner">
+    <a class="brand" href="#top"><span class="brand-mark"></span>${esc(name)}</a>
+    <nav class="nav-links" aria-label="Sections">${navHtml}</nav>
+    <div class="topbar-actions">${cvHref ? `<a class="btn btn-cv" href="${esc(cvHref)}" download="${esc(cvName)}">Download CV</a>` : ''}</div>
+    ${mobileNavHtml}
+  </div>
+</header>
+<main class="page">
+  <section class="hero" id="top">
+    <div class="hero-copy">
+      ${N.availability ? `<span class="availability">${esc(N.availability)}</span>` : ''}
+      <h1 class="hero-name" data-r>${esc(name)}</h1>
+      ${headline ? `<p class="hero-headline" data-r style="--i:1">${esc(headline)}</p>` : ''}
+      ${intro ? `<p class="hero-intro" data-r style="--i:2">${esc(intro)}</p>` : ''}
+      ${heroActions.length ? `<div class="hero-actions" data-r style="--i:3">${heroActions.join('')}</div>` : ''}
+      ${socials.length ? `<div class="social-row" data-r style="--i:4">${socialHtml}</div>` : ''}
+    </div>
+    <div class="hero-photo" data-r style="--i:1">
+      ${photo ? `<img src="${esc(photo)}" alt="Photo of ${esc(name)}">` : `<div class="hero-initials" aria-hidden="true">${esc(initials(name))}</div>`}
+    </div>
+  </section>
+  ${statsHtml}
+  ${aboutHtml}
+  ${skillsHtml}
+  ${experienceHtml}
+  ${projectsHtml}
+  ${servicesHtml}
+  ${educationHtml}
+  ${contactHtml}
+</main>
+<footer>© ${new Date().getFullYear()} ${esc(name)}</footer>
+<script>${js}<\/script>
+</body>
+</html>`;
+  }
+
+  window.PortfolioTemplates.blossom = {
+    id: 'blossom',
+    name: 'Blossom',
+    description: 'Soft pink and purple tones with light, rounded cards.',
+    render: render
+  };
+})();

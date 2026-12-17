@@ -147,6 +147,7 @@
         ${has(dates) ? `<span class="entry-date">${esc(dates)}</span>` : ''}
       </div>
       ${has(item.company) ? `<p class="entry-sub">${esc(item.company)}</p>` : ''}
+      ${item.points && item.points.length ? `<ul class="work-points">${item.points.map(p => `<li>${esc(p)}</li>`).join('')}</ul>` : ''}
       ${has(item.description) ? `<p class="entry-desc">${esc(item.description)}</p>` : ''}
     </article>`;
   }
@@ -170,6 +171,7 @@
 
   function render(data) {
     const d = data || {};
+    const N = window.PortfolioData ? window.PortfolioData(d) : null;
     const skipped = d.skipped || {};
     const name = has(d.name) ? String(d.name).trim() : '';
     const position = has(d.position) ? String(d.position).trim() : '';
@@ -211,7 +213,8 @@
       ? d.experience.filter(x => has(x && x.role) || has(x && x.company) || has(x && x.description) || has(x && x.start) || has(x && x.end)).map(x => ({
           role: String(x.role || '').trim(), company: String(x.company || '').trim(),
           start: String(x.start || '').trim(), end: String(x.end || '').trim(),
-          description: String(x.description || '').trim()
+          description: String(x.description || '').trim(),
+          points: Array.isArray(x.points) ? x.points.filter(has).map(p => String(p).trim()) : []
         }))
       : [];
     const education = Array.isArray(d.education)
@@ -235,6 +238,12 @@
       : [];
     const socialsRaw = Array.isArray(d.socialsList) ? d.socialsList : (Array.isArray(d.socialLinks) ? d.socialLinks : (Array.isArray(d.socials) ? d.socials : []));
     const socials = socialsRaw.filter(x => x && (has(x.label) || has(x.url))).map(x => ({ label: String((x.label || '')).trim(), url: String((x.url || '')).trim() }));
+
+    const certifications = N ? N.certifications : [];
+    const languages = N ? N.languages : [];
+    const clientsText = N ? N.clientsText : '';
+    const age = N ? N.age : '';
+    const availability = N ? N.availability : '';
 
     const heroButtons = (Array.isArray(d.heroButtons) ? d.heroButtons : [])
       .map(b => ({ label: String((b && b.label) || '').trim(), url: safeHref(b && b.url) }))
@@ -260,12 +269,12 @@
 
     const showAbout = sectionVisible(d, 'about', () => has(about));
     const showServices = sectionVisible(d, 'extras', () => services.length > 0);
-    const showClients = sectionVisible(d, 'extras', () => clientLogos.length > 0);
+    const showClients = sectionVisible(d, 'extras', () => clientLogos.length > 0 || has(clientsText));
     const showStatsBlock = sectionVisible(d, 'extras', () => stats.length > 0) && !showHero;
     const showProjects = sectionVisible(d, 'projects', () => projects.length > 0);
     const showExperience = sectionVisible(d, 'experience', () => experience.length > 0);
     const showSkills = sectionVisible(d, 'skills', () => skills.length > 0);
-    const showEducation = sectionVisible(d, 'education', () => education.length > 0);
+    const showEducation = sectionVisible(d, 'education', () => education.length > 0 || certifications.length > 0 || languages.length > 0);
     const showContact = sectionVisible(d, 'contact', () => has(email) || has(phone) || has(location) || has(websiteHref)) ||
       sectionVisible(d, 'socials', () => socials.length > 0);
 
@@ -294,6 +303,7 @@
 
     const aboutAside = [];
     if (has(pronouns) && !skipped.basics) aboutAside.push({ label: 'Pronouns', value: pronouns });
+    if (has(age)) aboutAside.push({ label: 'Age', value: age });
     if (has(location) && !skipped.contact) aboutAside.push({ label: 'Based in', value: location });
     if (has(website) && !skipped.contact) aboutAside.push({ label: 'Website', value: website, href: websiteHref });
 
@@ -855,6 +865,7 @@
         ${has(position) && !skipped.basics ? `<h1 class="hero-title condensed ${titleSize}">${esc(position)}</h1>` : ''}
         ${has(headline) && !skipped.basics ? `<p class="hero-serif serif">${esc(headline)}</p>` : ''}
         ${has(intro) && !skipped.basics ? `<p class="hero-intro">${esc(intro)}</p>` : ''}
+        ${has(availability) ? `<p class="hero-intro" style="margin-top:10px"><span class="entry-badge">${esc(availability)}</span></p>` : ''}
         ${actions.length ? `<div class="hero-actions">${actions.map(heroButtonHtml).join('')}</div>` : ''}
       </div>
       <div class="hero-side">
@@ -884,6 +895,7 @@
     ${showClients ? `
     <section class="sheet" id="clients">
       ${sectionHead('Clients', 'Good', 'company')}
+      ${has(clientsText) ? `<p class="about-text" style="margin-bottom:20px">${esc(clientsText)}</p>` : ''}
       <div class="clients-grid">${clientLogos.map(clientHtml).join('')}</div>
     </section>` : ''}
 
@@ -922,6 +934,8 @@
     <section class="sheet" id="education">
       ${sectionHead('Education', 'How I', 'learned')}
       <div class="entry-list">${education.map(educationHtml).join('')}</div>
+      ${certifications.length ? `<h3 class="entry-title" style="margin:28px 0 12px">Certifications</h3><div class="entry-list">${certifications.map(c => `<article class="entry"><div class="entry-head"><h3 class="entry-title">${esc(c.title || 'Certificate')}</h3>${has(c.year) ? `<span class="entry-date">${esc(c.year)}</span>` : ''}</div>${has(c.issuer) ? `<p class="entry-sub">${esc(c.issuer)}</p>` : ''}${has(c.description) ? `<p class="entry-desc">${esc(c.description)}</p>` : ''}</article>`).join('')}</div>` : ''}
+      ${languages.length ? `<h3 class="entry-title" style="margin:28px 0 12px">Languages</h3><div class="skills-grid">${languages.map(l => `<div class="skill">${esc(l.name)}${has(l.level) ? ' — ' + esc(l.level) : ''}</div>`).join('')}</div>` : ''}
     </section>` : ''}
 
     ${showContact ? `
@@ -941,6 +955,7 @@
     <span>${esc(name || 'Portfolio')}</span>
     <span>${has(position) ? esc(position) : 'Portfolio'}</span>
   </footer>
+  <script>(function(){document.addEventListener('click',function(e){var a=e.target.closest&&e.target.closest('.mobile-nav a');if(!a)return;var d=a.closest('details');if(d)d.open=false;});})();<\/script>
 </body>
 </html>`;
   }

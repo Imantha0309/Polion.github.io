@@ -232,72 +232,40 @@
         'else{var io=new IntersectionObserver(function(entries){entries.forEach(function(en){if(en.isIntersecting){en.target.classList.add("is-visible");io.unobserve(en.target);}});},{threshold:0.12,rootMargin:"0px 0px -8% 0px"});items.forEach(function(el){io.observe(el);});}' +
         'function countUp(el){if(el.__done||!on||reduce)return;el.__done=true;var raw=(el.getAttribute("data-count")||el.textContent||"").trim();var m=raw.match(/-?\\d+(?:\\.\\d+)?/);if(!m)return;var target=parseFloat(m[0]);var pre=raw.slice(0,m.index);var suf=raw.slice(m.index+m[0].length);var t0=null;var dur=1200;function tick(ts){if(!t0)t0=ts;var p=Math.min((ts-t0)/dur,1);var e=1-Math.pow(1-p,3);var v=target*e;el.textContent=pre+(Math.abs(target%1)>0?v.toFixed(1):Math.round(v))+suf;if(p<1)requestAnimationFrame(tick);else el.textContent=raw;}requestAnimationFrame(tick);}' +
         'var counters=[].slice.call(document.querySelectorAll("[data-count]")); if(counters.length){if(!on||reduce||!("IntersectionObserver" in window)){counters.forEach(function(c){c.textContent=c.getAttribute("data-count")||c.textContent;});} else {var co=new IntersectionObserver(function(es){es.forEach(function(en){if(en.isIntersecting){countUp(en.target);co.unobserve(en.target);}});},{threshold:0.4});counters.forEach(function(c){co.observe(c);});}}' +
-        'document.addEventListener("click",function(e){var a=e.target.closest&&e.target.closest("a[href^=\"#\"]");if(!a)return;var id=a.getAttribute("href");if(!id||id==="#")return;var t=document.querySelector(id);if(!t)return;e.preventDefault();var top=t.getBoundingClientRect().top+window.pageYOffset-80;window.scrollTo({top:Math.max(0,top),behavior:(on&&!reduce)?"smooth":"auto"});});' +
+        'document.addEventListener("click",function(e){var md=e.target.closest&&e.target.closest(".mobile-nav a");if(md){var dt=md.closest("details");if(dt)dt.open=false;}var a=e.target.closest&&e.target.closest("a[href^=\"#\"]");if(!a)return;var id=a.getAttribute("href");if(!id||id==="#")return;var t=document.querySelector(id);if(!t)return;e.preventDefault();var top=t.getBoundingClientRect().top+window.pageYOffset-80;window.scrollTo({top:Math.max(0,top),behavior:(on&&!reduce)?"smooth":"auto"});});' +
       '});' +
     '})();<\/script>';
   }
 
   function render(data, options) {
     const d = data || {};
-    const name = has(d.name) ? String(d.name).trim() : '';
-    const position = has(d.position) ? String(d.position).trim() : '';
-    const headline = has(d.headline) ? String(d.headline).trim() : position;
-    const intro = has(d.intro) ? String(d.intro).trim() : '';
-    const availability = has(d.availability) ? String(d.availability).trim() : '';
-    const about = has(d.about) ? String(d.about).trim() : '';
-    const photo = safeDataUrl(d.photo, IMAGE_TYPES);
-    const contact = d.contact || {};
-    const email = has(contact.email) ? String(contact.email).trim() : '';
-    const phone = has(contact.phone) ? String(contact.phone).trim() : '';
-    const location = has(contact.location) ? String(contact.location).trim() : '';
-    const website = has(contact.website) ? String(contact.website).trim() : '';
-
-    const cv = d.cv || {};
-    const cvHref = safeDataUrl(cv.data, CV_TYPES);
-    const cvName = has(cv.name) ? String(cv.name).trim() : 'cv';
-
-    const skills = (Array.isArray(d.skills) ? d.skills : [])
-      .map(s => (s && typeof s === 'object') ? String(s.name || '').trim() : (String(s || '').trim()))
-      .filter(has);
-    // also support legacy string arrays
-    const skillNames = Array.isArray(d.skillNames) ? d.skillNames : (Array.isArray(d.skillsList) ? d.skillsList : []);
-    const allEducation = Array.isArray(d.education)
-      ? d.education
-        .filter(x => has(x.degree) || has(x.school) || has(x.description) || has(x.gpa) || has(x.start) || has(x.end))
-        .map(x => ({
-          degree: String(x.degree || '').trim(),
-          school: String(x.school || '').trim(),
-          start: String(x.start || '').trim(),
-          end: String(x.end || '').trim(),
-          description: String(x.description || '').trim(),
-          kind: String(x.kind).toLowerCase() === 'certificate' ? 'certificate' : 'education',
-          gpa: String(x.gpa || '').trim()
-        }))
-      : [];
-    const education = allEducation.filter(x => x.kind !== 'certificate');
-    const certificates = allEducation.filter(x => x.kind === 'certificate');
-    const projects = Array.isArray(d.projects)
-      ? d.projects
-        .map(x => ({
-          name: String(x.name || x.title || '').trim(),
-          description: String(x.description || '').trim(),
-          link: String(x.link || x.demo || '').trim(),
-          image: safeDataUrl(x.image, IMAGE_TYPES),
-          tags: Array.isArray(x.tags) ? x.tags.filter(has).map(t => String(t).trim()) : [],
-          points: Array.isArray(x.points) ? x.points.filter(has).map(p => String(p).trim()) : [],
-          codeLink: String(x.codeLink || x.code || '').trim(),
-          year: String(x.year || '').trim(),
-          category: String(x.category || '').trim()
-        }))
-        .filter(x => has(x.name) || has(x.description) || has(x.link) || has(x.image) || has(x.codeLink) ||
-          has(x.year) || has(x.category) || x.tags.length > 0 || x.points.length > 0)
-      : [];
-    const socials = Array.isArray(d.socials)
-      ? d.socials.filter(x => has(x.label) || has(x.url)).map(x => ({
-          label: String(x.label || '').trim(),
-          url: String(x.url || '').trim()
-        }))
-      : [];
+    const N = window.PortfolioData ? window.PortfolioData(d) : d;
+    const name = N.name || '';
+    const position = N.position || '';
+    const headline = N.headline || position;
+    const intro = N.intro || '';
+    const availability = N.availability || '';
+    const about = N.about || '';
+    const photo = N.photo || '';
+    const email = N.email || '';
+    const phone = N.phone || '';
+    const location = N.location || '';
+    const address = N.address || '';
+    const website = N.website || '';
+    const cvHref = N.cvHref || '';
+    const cvName = N.cvName || 'cv';
+    const skills = (N.skills || []).map(s => (s && typeof s === 'object') ? String(s.name || '').trim() : String(s || '').trim()).filter(has);
+    const experience = N.experience || [];
+    const education = (N.education || []).map(x => ({ degree: x.degree, school: x.school, start: x.start, end: x.end, description: x.description, gpa: x.grade || '' }));
+    const certificates = (N.certifications || []).map(x => ({ degree: x.title, school: x.issuer, start: '', end: x.year, description: x.description, gpa: '' }));
+    const languages = N.languages || [];
+    const projects = (N.projects || []).map(x => ({ name: x.name, description: x.description, link: x.demo, image: x.image, tags: x.tags || [], points: x.points || [], codeLink: x.code, year: x.year, category: x.category }));
+    const socials = N.socials || [];
+    const services = N.services || [];
+    const stats = N.stats || [];
+    const logos = N.logos || [];
+    const clientsText = N.clientsText || '';
+    const age = N.age || '';
 
     const linkedin = socials.find(s => /linkedin/i.test(s.label + ' ' + s.url) && safeHref(s.url));
     const linkedinHref = linkedin ? safeHref(linkedin.url) : '';
@@ -314,6 +282,8 @@
     addInfo('phone', 'Phone', phone, tel ? 'tel:' + tel : '');
     const websiteHref = safeHref(website);
     addInfo('website', 'Website', website, websiteHref);
+    if (address && address !== location) addInfo('location', 'Address', address);
+    addInfo('gpa', 'Age', age);
 
     const primaryEducation = education.find(e => has(e.degree) || has(e.school) || has(e.gpa)) || null;
     if (primaryEducation) {
@@ -324,17 +294,13 @@
       : ((education.find(e => has(e.gpa)) || {}).gpa || '');
     addInfo('gpa', 'GPA', gpaValue);
 
-    const customButtons = (Array.isArray(d.heroButtons) ? d.heroButtons : [])
-      .map(b => ({ label: String((b && b.label) || '').trim(), url: safeHref(b && b.url) }))
-      .filter(b => has(b.label) && has(b.url))
-      .slice(0, 2);
     const heroButtons = [];
     function addHeroButton(label, href, downloadName) {
       if (!has(label) || !has(href)) return;
       if (heroButtons.some(b => b.href === href)) return;
       heroButtons.push({ label, href, download: downloadName || '' });
     }
-    customButtons.forEach(b => addHeroButton(b.label, b.url));
+    (N.heroButtons || []).forEach(b => addHeroButton(b.label, b.url));
     if (heroButtons.length < 2 && cvHref) addHeroButton('Download CV', cvHref, cvName);
     if (heroButtons.length < 2 && email) addHeroButton('Send Email', 'mailto:' + email);
     if (heroButtons.length < 2 && projects.length) addHeroButton('View Projects', '#projects');
@@ -344,18 +310,22 @@
       has(name) || has(headline) || has(intro) || has(availability) || has(photo) ||
       heroButtons.length > 0 || socials.length > 0 || has(cvHref)
     );
-    const showAbout = sectionVisible(d, 'about', () => has(about) || infoCards.length > 0);
+    const showAbout = sectionVisible(d, 'about', () => has(about) || infoCards.length > 0 || has(clientsText) || logos.length > 0);
     const showSkills = sectionVisible(d, 'skills', () => skills.length > 0);
+    const showExperience = sectionVisible(d, 'experience', () => experience.length > 0);
     const showProjects = sectionVisible(d, 'projects', () => projects.length > 0);
-    const showLearning = sectionVisible(d, 'education', () => education.length > 0 || certificates.length > 0);
-    const showContact = sectionVisible(d, 'contact', () => has(email) || has(linkedinHref));
+    const showServices = sectionVisible(d, 'services', () => services.length > 0);
+    const showStats = stats.length > 0;
+    const showLearning = sectionVisible(d, 'education', () => education.length > 0 || certificates.length > 0 || languages.length > 0);
+    const showContact = sectionVisible(d, 'contact', () => has(email) || has(phone) || has(location) || has(website) || socials.length > 0);
 
     const nav = [];
     if (showAbout) nav.push('<a href="#about">About</a>');
     if (showSkills) nav.push('<a href="#skills">Skills</a>');
+    if (showExperience) nav.push('<a href="#experience">Experience</a>');
     if (showProjects) nav.push('<a href="#projects">Projects</a>');
-    if (showLearning && education.length) nav.push('<a href="#education">Education</a>');
-    if (showLearning && certificates.length) nav.push('<a href="#certificates">Certificates</a>');
+    if (showServices) nav.push('<a href="#services">Services</a>');
+    if (showLearning) nav.push('<a href="#learning">Education</a>');
     if (showContact) nav.push('<a href="#contact">Contact</a>');
 
     const navHtml = nav.length ? `<nav class="nav-links" aria-label="Sections">${nav.join('')}</nav>` : '';
@@ -373,7 +343,9 @@
 
     const contactActions = [];
     if (email) contactActions.push(`<a class="btn btn-dark" href="mailto:${esc(email)}">Send Email</a>`);
-    if (linkedinHref) contactActions.push(`<a class="btn btn-outline" href="${esc(linkedinHref)}" target="_blank" rel="noopener noreferrer">LinkedIn</a>`);
+    if (phone) contactActions.push(`<a class="btn btn-outline" href="tel:${esc(tel)}">Call</a>`);
+    socials.slice(0, 3).forEach(s => contactActions.push(`<a class="btn btn-outline" href="${esc(s.url)}" target="_blank" rel="noopener noreferrer">${esc(s.label)}</a>`));
+    if (cvHref) contactActions.push(`<a class="btn btn-outline" href="${esc(cvHref)}" download="${esc(cvName)}">Download CV</a>`);
 
     const safeTitle = (name || 'Portfolio') + (headline ? ' — ' + headline : '');
 
@@ -847,6 +819,7 @@
       .btn, .social-link { transition: none; }
     }
   </style>
+  ${m.head}
 </head>
 <body>
   <header class="topbar" id="top">
@@ -889,6 +862,8 @@
         ${has(about) ? `<p class="about-text">${esc(about)}</p>` : '<div></div>'}
         ${infoCards.length ? `<div class="info-grid">${infoCards.map(infoCardHtml).join('')}</div>` : ''}
       </div>
+      ${has(clientsText) ? `<p class="about-text" style="margin-top:18px">${esc(clientsText)}</p>` : ''}
+      ${logos.length ? `<div class="client-logos">${logos.map(l => l.image ? `<div class="client-logo"><img src="${esc(l.image)}" alt="${esc(l.name)}"></div>` : `<div class="client-logo"><span class="info-value">${esc(l.name)}</span></div>`).join('')}</div>` : ''}
     </section>` : ''}
 
     ${showSkills ? `
@@ -902,11 +877,35 @@
       </div>
     </section>` : ''}
 
+    ${showExperience ? `
+    <section class="section" id="experience">
+      ${heading('Experience', 'Where I have worked')}
+      <div class="mini-list">
+        ${experience.map(x => `<article class="mini-card"><div class="mini-top"><h3 class="mini-title">${esc(joinParts([x.role, x.company], ' · '))}</h3>${(x.start || x.end) ? `<span class="mini-date">${esc(joinParts([x.start, x.end], ' – '))}</span>` : ''}</div>${x.points.length ? `<ul class="project-points" style="margin-top:12px">${x.points.map(p => `<li>${esc(p)}</li>`).join('')}</ul>` : ''}</article>`).join('')}
+      </div>
+    </section>` : ''}
+
     ${showProjects ? `
     <section class="section" id="projects">
       ${heading('Projects', 'Selected work')}
       <div class="projects-grid">
         ${projects.map(projectHtml).join('')}
+      </div>
+    </section>` : ''}
+
+    ${showServices ? `
+    <section class="section is-white" id="services">
+      ${heading('Services', 'What I can do for you')}
+      <div class="info-grid">
+        ${services.map(s => `<div class="info-card"><span class="info-copy"><span class="info-label">${esc(s.title || 'Service')}</span><span class="info-value">${esc(joinParts([s.subtitle, s.price], ' · '))}</span>${s.description ? `<span class="mini-desc" style="margin-top:6px">${esc(s.description)}</span>` : ''}</span></div>`).join('')}
+      </div>
+    </section>` : ''}
+
+    ${showStats ? `
+    <section class="section" id="stats">
+      ${heading('Numbers', 'A quick snapshot')}
+      <div class="info-grid">
+        ${stats.map(s => `<div class="info-card"><span class="info-copy"><span class="info-label">${esc(s.label)}</span><span class="info-value" style="font-size:24px" data-count="${esc(s.value)}">${esc(s.value)}</span></span></div>`).join('')}
       </div>
     </section>` : ''}
 
@@ -924,6 +923,11 @@
           <h3 class="learning-title">Certificates</h3>
           <div class="mini-list">${certificates.map(item => entryHtml(item, false)).join('')}</div>
         </div>` : ''}
+        ${languages.length ? `
+        <div class="learning-col" id="languages">
+          <h3 class="learning-title">Languages</h3>
+          <div class="mini-list">${languages.map(x => `<article class="mini-card"><div class="mini-top"><h3 class="mini-title">${esc(x.name)}</h3></div>${x.level ? `<p class="mini-school">${esc(x.level)}</p>` : ''}</article>`).join('')}</div>
+        </div>` : ''}
       </div>
     </section>` : ''}
 
@@ -932,11 +936,12 @@
       <div class="contact-copy">
         <p class="contact-kicker">Contact</p>
         <h2 class="contact-title">Let's stay in touch</h2>
-        ${has(email) ? `<p class="contact-detail">${esc(email)}</p>` : ''}
+        ${(email || phone || location) ? `<p class="contact-detail">${esc([email, phone, location].filter(Boolean).join(' · '))}</p>` : ''}
       </div>
       <div class="contact-actions">${contactActions.join('')}</div>
     </section>` : ''}
   </main>
+  ${motionScript}
 </body>
 </html>`;
   }

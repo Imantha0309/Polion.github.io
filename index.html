@@ -1,4 +1,4 @@
-﻿<!DOCTYPE html>
+<!DOCTYPE html>
 <html lang="en" data-theme="light">
 <head>
 <meta charset="UTF-8">
@@ -353,7 +353,7 @@ dialog::backdrop{background:rgba(10,10,25,.55);backdrop-filter:blur(4px)}
 
         <p class="trust rise" style="--d:5">
           <span><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polygon points="13 2 3 14 12 14 11 22 21 10 12 10 13 2"/></svg>Ready in minutes</span>
-          <span><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="3" width="18" height="18" rx="2"/><line x1="3" y1="9" x2="21" y2="9"/><line x1="9" y1="21" x2="9" y2="9"/></svg>3 designs, switch anytime</span>
+          <span id="tplCountSpan"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="3" width="18" height="18" rx="2"/><line x1="3" y1="9" x2="21" y2="9"/><line x1="9" y1="21" x2="9" y2="9"/></svg>3 designs, switch anytime</span>
           <span><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="4" y="11" width="16" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/></svg>No sign up. Your data stays on your device</span>
         </p>
       </div>
@@ -479,6 +479,19 @@ dialog::backdrop{background:rgba(10,10,25,.55);backdrop-filter:blur(4px)}
 
 <div class="toasts" id="toasts" aria-live="polite"></div>
 
+<script src="templates/_shared.js"></script>
+<script src="templates/sunny.js"></script>
+<script src="templates/editorial.js"></script>
+<script src="templates/playful.js"></script>
+<script src="templates/blossom.js"></script>
+<script src="templates/neon.js"></script>
+<script src="templates/minimal.js"></script>
+<script src="templates/creative.js"></script>
+<script src="templates/dark-developer.js"></script>
+<script src="templates/terminal.js"></script>
+<script src="templates/aurora.js"></script>
+<script src="templates/paper.js"></script>
+<script src="templates/magazine.js"></script>
 <script>
 (()=>{'use strict';
 /* ---------- helpers ---------- */
@@ -801,6 +814,14 @@ const TEMPLATES=[
   {id:'editorial',name:'Editorial',tag:'Calm and elegant · designers, writers',render:editorial},
   {id:'neon',name:'Neon',tag:'Dark and glowing · developers, tech',render:neon}
 ];
+/* Merge templates registered by the templates/ folder scripts */
+const EXTRA_TEMPLATES=window.PortfolioTemplates||{};
+const prettyTplId=s=>s.split('-').map(w=>w.charAt(0).toUpperCase()+w.slice(1)).join(' ');
+Object.keys(EXTRA_TEMPLATES).forEach(id=>{
+  if(!TEMPLATES.some(t=>t.id===id)&&EXTRA_TEMPLATES[id]&&typeof EXTRA_TEMPLATES[id].render==='function'){
+    TEMPLATES.push({id,name:prettyTplId(id),tag:'More designs · switch anytime',render:EXTRA_TEMPLATES[id].render});
+  }
+});
 const getT=id=>TEMPLATES.find(t=>t.id===id)||TEMPLATES[0];
 const buildDoc=(d,id,o)=>getT(id).render(clean(d),o);
 
@@ -1207,6 +1228,7 @@ window.PortfolioMaker={parseCV,buildDoc,TEMPLATES,SAMPLE,get data(){return data}
   const th=store.get('pm.theme');setTheme(th||(matchMedia('(prefers-color-scheme: dark)').matches?'dark':'light'));
   try{const s=JSON.parse(store.get(KEY)||'null');if(s&&s.data){data=normalize(s.data);if(TEMPLATES.some(t=>t.id===s.tpl))tpl=s.tpl;motion=s.motion!==false;step=Math.min(Math.max(parseInt(s.step)||1,1),STEPS.length);hasDraft=!!(data.name||data.about||data.skills.length||data.experience.length||data.projects.length)}}catch(e){}
   $('#liveTpl').value=tpl;$('#motionTgl').checked=motion;
+  const tcs=$('#tplCountSpan');if(tcs)tcs.lastChild.textContent=TEMPLATES.length+' designs, switch anytime';
   const run=()=>{const sd=normalize(SAMPLE),ids=['sunny','editorial','neon'];$$('.scard').forEach((c,i)=>{$('iframe',c.querySelector('.thumb')).srcdoc=buildDoc(sd,ids[i],{preview:true,motion:false});fitBox($('.thumb',c))})};
   window.requestIdleCallback?(function(){window.requestIdleCallback(run,{timeout:50})})():setTimeout(run,50);
   route();
