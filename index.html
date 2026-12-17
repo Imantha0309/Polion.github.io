@@ -826,7 +826,11 @@ Object.keys(EXTRA_TEMPLATES).forEach(id=>{
   else TEMPLATES.push({id,name:prettyTplId(id),tag:'More designs · switch anytime',render:ext.render});
 });
 const getT=id=>TEMPLATES.find(t=>t.id===id)||TEMPLATES[0];
-const buildDoc=(d,id,o)=>getT(id).render(clean(d),o);
+const buildDoc=(d,id,o)=>{
+  const html=getT(id).render(clean(d),o);
+  const anchorNavigation='<script>(function(){document.addEventListener("click",function(e){if(e.defaultPrevented)return;var a=e.target.closest&&e.target.closest("a[href^=\\"#\\"]");if(!a)return;var target=document.getElementById(a.getAttribute("href").slice(1));if(!target)return;e.preventDefault();target.scrollIntoView({behavior:matchMedia("(prefers-reduced-motion: reduce)").matches?"auto":"smooth",block:"start"});});})();<\/script>';
+  return html.replace('</body>',anchorNavigation+'</body>');
+};
 
 /* ---------- toasts / save ---------- */
 function toast(msg,ms=3600){const t=document.createElement('div');t.className='toast';t.textContent=msg;$('#toasts').appendChild(t);setTimeout(()=>{t.classList.add('out');setTimeout(()=>t.remove(),320)},ms)}
