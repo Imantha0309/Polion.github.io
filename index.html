@@ -817,10 +817,13 @@ const TEMPLATES=[
 /* Merge templates registered by the templates/ folder scripts */
 const EXTRA_TEMPLATES=window.PortfolioTemplates||{};
 const prettyTplId=s=>s.split('-').map(w=>w.charAt(0).toUpperCase()+w.slice(1)).join(' ');
+const OVERRIDE_TPL=['editorial','neon'];
 Object.keys(EXTRA_TEMPLATES).forEach(id=>{
-  if(!TEMPLATES.some(t=>t.id===id)&&EXTRA_TEMPLATES[id]&&typeof EXTRA_TEMPLATES[id].render==='function'){
-    TEMPLATES.push({id,name:prettyTplId(id),tag:'More designs · switch anytime',render:EXTRA_TEMPLATES[id].render});
-  }
+  const ext=EXTRA_TEMPLATES[id];
+  if(!ext||typeof ext.render!=='function')return;
+  const i=TEMPLATES.findIndex(t=>t.id===id);
+  if(i>=0){if(OVERRIDE_TPL.includes(id))TEMPLATES[i]=Object.assign({},TEMPLATES[i],{render:ext.render});}
+  else TEMPLATES.push({id,name:prettyTplId(id),tag:'More designs · switch anytime',render:ext.render});
 });
 const getT=id=>TEMPLATES.find(t=>t.id===id)||TEMPLATES[0];
 const buildDoc=(d,id,o)=>getT(id).render(clean(d),o);
